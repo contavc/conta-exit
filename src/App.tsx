@@ -1,15 +1,9 @@
+import { Reserva, Vaquitas } from "./components/Savings";
 import { ContaMark, Icon, TokenMark } from "./components/Marks";
 
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  useAccount,
-  useChainId,
-  useConnect,
-  useDisconnect,
-  useSwitchChain,
-  useWriteContract,
-} from "wagmi";
+import { useAccount, useConnect, useDisconnect, useSwitchChain, useWriteContract } from "wagmi";
 import { formatUnits, type Address, type Hex } from "viem";
 import {
   ADDRESSES,
@@ -57,6 +51,8 @@ const SLIPPAGE_OPTIONS = [50, 100, 200] as const;
 
 export function App() {
   const [locale, setLocale] = useState<Locale>("es");
+  const [mode, setMode] = useState<"convert" | "personal" | "shared">("convert");
+  const Savings = mode === "personal" ? Reserva : Vaquitas;
   const [tab, setTab] = useState<OutputTab>("BRS");
   const [amountInput, setAmountInput] = useState("");
   const [slippageBps, setSlippageBps] = useState<number>(100);
@@ -67,8 +63,7 @@ export function App() {
   const publicClient = useMemo(() => makeBasePublicClient(), []);
   const queryClient = useQueryClient();
 
-  const { address, isConnected } = useAccount();
-  const chainId = useChainId();
+  const { address, isConnected, chainId } = useAccount();
   const { connect, connectors, isPending: connecting, isError: connectFailed } = useConnect();
   const { disconnect } = useDisconnect();
   const { switchChain, isPending: switching } = useSwitchChain();
@@ -105,7 +100,7 @@ export function App() {
       snapshot?.selfServeFeeBps ?? 250,
       snapshot?.brsV4Pool?.poolId ?? "no-v4",
     ],
-    enabled: Boolean(tab === "USDC" && snapshot && rawContaIn > 0n),
+    enabled: Boolean(mode === "convert" && tab === "USDC" && snapshot && rawContaIn > 0n),
     queryFn: () => quoteCbrlToUsdc(publicClient, snapshot!, rawContaIn),
     staleTime: 10_000,
   });
@@ -113,11 +108,11 @@ export function App() {
   const usdcQuote = usdcQuoteQuery.data ?? null;
 
   const existingReserveForSwap = useMemo(() => {
-    if (tab !== "USDC" || !snapshot) return null;
+    if (mode !== "convert" || tab !== "USDC" || !snapshot) return null;
     if (brsReserve && brsReserve.userBalanceRaw > 0n) return brsReserve;
     if (brlaReserve && brlaReserve.userBalanceRaw > 0n) return brlaReserve;
     return null;
-  }, [tab, snapshot, brsReserve, brlaReserve]);
+  }, [mode, tab, snapshot, brsReserve, brlaReserve]);
 
   const existingSwapQuoteQuery = useQuery({
     queryKey: [
@@ -185,7 +180,10 @@ export function App() {
   }, [existingReserveForSwap, existingSwapQuote, permit2AllowanceQuery.data]);
 
   async function refreshAll() {
-    await queryClient.invalidateQueries({ queryKey: ["protocol-snapshot"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["protocol-snapshot"] }),
+      queryClient.invalidateQueries({ queryKey: ["savings"] }),
+    ]);
     await queryClient.invalidateQueries({ queryKey: ["allowance"] });
     await queryClient.invalidateQueries({ queryKey: ["permit2-allowance"] });
     await queryClient.invalidateQueries({ queryKey: ["usdc-quote"] });
@@ -201,14 +199,16 @@ export function App() {
       if (receipt.status !== "success") {
         throw new Error("Transaction reverted on-chain.");
       }
-      setTx({ state: "done", label, hash });
       await refreshAll();
+      setTx({ state: "done", label, hash });
+      return true;
     } catch (err) {
       const message =
         (err as { shortMessage?: string; message?: string })?.shortMessage ??
         (err as Error)?.message ??
         String(err);
       setTx({ state: "error", message });
+      return false;
     }
   }
 
@@ -490,7 +490,7 @@ export function App() {
         <section className="converter" aria-labelledby="converter-title">
           <div className="panel">
             <div className="row">
-              <h2 id="converter-title">{t("converter")}</h2>
+              <h2 id="converter-title">{t(mode === "convert" ? "converter" : "withdraw")}</h2>
               {isConnected && address ? (
                 <button
                   className="account"
@@ -504,136 +504,179 @@ export function App() {
                 <span className="network">Base</span>
               )}
             </div>
+            <div className="modes" role="group" aria-labelledby="converter-title">
+              {(["convert", "personal", "shared"] as const).map((option) => (
+                <button
+                  key={option}
+                  disabled={busy}
+                  aria-pressed={mode === option}
+                  onClick={() => {
+                    setMode(option);
+                    setTx({ state: "idle" });
+                  }}
+                >
+                  {t(option)}
+                </button>
+              ))}
+            </div>
             <div className="status" role="status">
               {wrongNetwork && <p>{t("wrongNetwork")}</p>}
               {isConnected && snapshot?.userEthBalance === 0n && <p>{t("noEthGas")}</p>}
               {isConnected && snapshot?.userFrozen && <p>{t("frozenBanner")}</p>}
-              {snapshot?.stablecoinPaused && <p>{t("pausedBanner")}</p>}
-              {snapshot?.redeemLiveOnChain === false && <p>{t("upgradePendingBanner")}</p>}
-            </div>
-
-            <div className="row input-label">
-              <label htmlFor="cbrl-amount">{t("amountLabel")}</label>
-              {isConnected && (
-                <span className="balance">
-                  {t("balanceLabel")} {snapshot ? amount(snapshot.userCbrlBalance, 18) : "—"} cBRL
-                  {snapshot && snapshot.userCbrlBalance > 0n && (
-                    <button
-                      disabled={busy}
-                      onClick={() => setAmountInput(formatUnits(snapshot.userCbrlBalance, 18))}
-                    >
-                      {t("max")}
-                    </button>
-                  )}
-                </span>
+              {mode === "convert" && snapshot?.stablecoinPaused && <p>{t("pausedBanner")}</p>}
+              {mode === "convert" && snapshot?.redeemLiveOnChain === false && (
+                <p>{t("upgradePendingBanner")}</p>
               )}
             </div>
-            <div className="amount-field">
-              <input
-                id="cbrl-amount"
-                type="text"
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder={zero}
-                disabled={busy}
-                value={amountInput}
-                aria-invalid={parsedInput === null}
-                onChange={(e) => setAmountInput(e.target.value)}
-              />
-              <span>
-                <TokenMark symbol="cBRL" />
-                cBRL
-              </span>
-            </div>
 
-            <fieldset className="choices" disabled={busy}>
-              <legend>{t("outputLabel")}</legend>
-              <div>
-                {(["BRS", "BRLA", "USDC"] as const).map((symbol) => (
-                  <button
-                    key={symbol}
-                    type="button"
-                    aria-pressed={symbol === tab}
-                    onClick={() => {
-                      setTab(symbol);
-                      setTx({ state: "idle" });
-                    }}
-                  >
-                    <TokenMark symbol={symbol} />
-                    {symbol}
-                  </button>
-                ))}
+            {mode !== "convert" ? (
+              <div className="savings">
+                <p>{t(mode === "personal" ? "withdrawIntro" : "sharedIntro")}</p>
+                {address && isConnected && !wrongNetwork && (
+                  <Savings
+                    key={address}
+                    account={address}
+                    client={publicClient}
+                    busy={busy}
+                    frozen={!!snapshot?.userFrozen}
+                    locale={locale}
+                    amount={amount}
+                    t={t}
+                    runTx={runTx}
+                  />
+                )}
               </div>
-            </fieldset>
+            ) : (
+              <>
+                <div className="row input-label">
+                  <label htmlFor="cbrl-amount">{t("amountLabel")}</label>
+                  {isConnected && (
+                    <span className="balance">
+                      {t("balanceLabel")} {snapshot ? amount(snapshot.userCbrlBalance, 18) : "—"}{" "}
+                      cBRL
+                      {snapshot && snapshot.userCbrlBalance > 0n && (
+                        <button
+                          disabled={busy}
+                          onClick={() => setAmountInput(formatUnits(snapshot.userCbrlBalance, 18))}
+                        >
+                          {t("max")}
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </div>
+                <div className="amount-field">
+                  <input
+                    id="cbrl-amount"
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder={zero}
+                    disabled={busy}
+                    value={amountInput}
+                    aria-invalid={parsedInput === null}
+                    onChange={(e) => setAmountInput(e.target.value)}
+                  />
+                  <span>
+                    <TokenMark symbol="cBRL" />
+                    cBRL
+                  </span>
+                </div>
 
-            {tab === "BRLA" && (
-              <div className="liquidity-note warning" role="note">
-                <p>{t("brlaLowLiquidityWarning")}</p>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setTab("BRS");
-                    setTx({ state: "idle" });
-                  }}
-                >
-                  {t("switchToBrs")}
-                </button>
+                <fieldset className="choices" disabled={busy}>
+                  <legend>{t("outputLabel")}</legend>
+                  <div>
+                    {(["BRS", "BRLA", "USDC"] as const).map((symbol) => (
+                      <button
+                        key={symbol}
+                        type="button"
+                        aria-pressed={symbol === tab}
+                        onClick={() => {
+                          setTab(symbol);
+                          setTx({ state: "idle" });
+                        }}
+                      >
+                        <TokenMark symbol={symbol} />
+                        {symbol}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+
+                {tab === "BRLA" && (
+                  <div className="liquidity-note warning" role="note">
+                    <p>{t("brlaLowLiquidityWarning")}</p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setTab("BRS");
+                        setTx({ state: "idle" });
+                      }}
+                    >
+                      {t("switchToBrs")}
+                    </button>
+                  </div>
+                )}
+
+                <div className="quote">
+                  <div className="row">
+                    <span>{t("protocolFee")}</span>
+                    <strong>{decimal((snapshot?.selfServeFeeBps ?? 250) / 100)}%</strong>
+                  </div>
+                  {tab === "USDC" && (
+                    <>
+                      {usdcQuote && (
+                        <div className="row route">
+                          <span>{t("routeLabel")}</span>
+                          <strong>{usdcQuote.venueLabel}</strong>
+                        </div>
+                      )}
+                      <div className="row">
+                        <span>{t("slippageLabel")}</span>
+                        <div className="slippage" role="group" aria-label={t("slippageLabel")}>
+                          {SLIPPAGE_OPTIONS.map((bps) => (
+                            <button
+                              key={bps}
+                              type="button"
+                              disabled={busy}
+                              aria-pressed={bps === slippageBps}
+                              onClick={() => setSlippageBps(bps)}
+                            >
+                              {decimal(bps / 100)}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  <div className="row estimate" aria-live="polite">
+                    <span>{t("estimatedOut")}</span>
+                    <strong>
+                      {tab === "USDC" && usdcQuoteQuery.isFetching && !usdcQuote
+                        ? t("loadingQuote")
+                        : `${estimate ?? "—"} ${tab}`}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="status error" role="alert">
+                  {parsedInput === null && <p>{t("invalidAmount")}</p>}
+                  {insufficientBalance && <p>{t("insufficientBalance")}</p>}
+                  {insufficientReserveLiquidity && <p>{t("insufficientLiquidity")}</p>}
+                  {tab === "USDC" &&
+                    rawContaIn > 0n &&
+                    snapshot &&
+                    !usdcQuoteQuery.isFetching &&
+                    !usdcQuote && <p>{t("noQuote")}</p>}
+                </div>
+              </>
+            )}
+            {!isConnected && connectFailed && (
+              <div className="status error" role="alert">
+                {t("connectError")}
               </div>
             )}
-
-            <div className="quote">
-              <div className="row">
-                <span>{t("protocolFee")}</span>
-                <strong>{decimal((snapshot?.selfServeFeeBps ?? 250) / 100)}%</strong>
-              </div>
-              {tab === "USDC" && (
-                <>
-                  {usdcQuote && (
-                    <div className="row route">
-                      <span>{t("routeLabel")}</span>
-                      <strong>{usdcQuote.venueLabel}</strong>
-                    </div>
-                  )}
-                  <div className="row">
-                    <span>{t("slippageLabel")}</span>
-                    <div className="slippage" role="group" aria-label={t("slippageLabel")}>
-                      {SLIPPAGE_OPTIONS.map((bps) => (
-                        <button
-                          key={bps}
-                          type="button"
-                          disabled={busy}
-                          aria-pressed={bps === slippageBps}
-                          onClick={() => setSlippageBps(bps)}
-                        >
-                          {decimal(bps / 100)}%
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-              <div className="row estimate" aria-live="polite">
-                <span>{t("estimatedOut")}</span>
-                <strong>
-                  {tab === "USDC" && usdcQuoteQuery.isFetching && !usdcQuote
-                    ? t("loadingQuote")
-                    : `${estimate ?? "—"} ${tab}`}
-                </strong>
-              </div>
-            </div>
-
-            <div className="status error" role="alert">
-              {!isConnected && connectFailed && <p>{t("connectError")}</p>}
-              {parsedInput === null && <p>{t("invalidAmount")}</p>}
-              {insufficientBalance && <p>{t("insufficientBalance")}</p>}
-              {insufficientReserveLiquidity && <p>{t("insufficientLiquidity")}</p>}
-              {tab === "USDC" &&
-                rawContaIn > 0n &&
-                snapshot &&
-                !usdcQuoteQuery.isFetching &&
-                !usdcQuote && <p>{t("noQuote")}</p>}
-            </div>
             {!isConnected ? (
               <button
                 className="primary"
@@ -651,7 +694,7 @@ export function App() {
               >
                 {t("switchToBase")}
               </button>
-            ) : tab === "USDC" ? (
+            ) : mode !== "convert" ? null : tab === "USDC" ? (
               <button
                 className="primary"
                 disabled={!canExecutePrimary}

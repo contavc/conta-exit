@@ -826,3 +826,86 @@ dd {
     gap: 7px;
   }
 }
+
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-bottom: 1px solid var(--line);
+  margin-top: 15px;
+}
+.modes button {
+  min-height: 43px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+}
+.modes button[aria-pressed="true"],
+.modes button:enabled:hover {
+  color: var(--deep);
+  border-color: var(--petrol);
+}
+.savings,
+.pending-request {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-block: 18px 4px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.savings p {
+  font-size: 14px;
+}
+.savings details,
+.pending-request {
+  margin-top: 0;
+}
+.savings select,
+.savings input[type="text"] {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  margin-top: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  font-weight: 400;
+  background: #f6f3eb;
+}
+.savings .retry {
+  justify-self: start;
+}
+.savings .row.balance,
+.savings .amount-field + .status:not(:empty),
+.savings .amount-field ~ p,
+.savings .primary {
+  margin-top: 14px;
+}
+.savings .liquidity-note {
+  flex-wrap: nowrap;
+  justify-content: start;
+}
+.savings input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: var(--petrol);
+}
+.vault-link {
+  font-size: 13px;
+  display: block;
+  margin-top: 4px;
+}
+.pending-request {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  gap: 6px;
+}
+.pending-request > strong:first-of-type {
+  font-size: 21px;
+}
+.pending-request button:last-child {
+  padding: 9px;
+  color: var(--deep);
+}
+.savings:has(+ .primary) {
+  margin-bottom: 20px;
+}

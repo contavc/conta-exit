@@ -22,6 +22,16 @@ cBRL (ContaBRL) is an on-chain wrapper on Base over Brazilian real stablecoins b
 2. **Redeem cBRL → BRLA**: calls `Diamond.redeem(BRLA, contaIn, selfServeFeeBps)` directly on Base.
 3. **Swap cBRL → USDC**: compares live on-chain quotes across **Uniswap v4** (BRS/USDC), **Aero Slipstream** (BRS/USDC), and **Aerodrome Slipstream** (BRLA/USDC), then routes through whichever reserve and DEX venue returns more USDC (`Diamond.redeem` → direct swap via Uniswap Universal Router / Permit2 or Slipstream SwapRouter).
 
+## Withdraw savings to cBRL
+
+Connect the same Base wallet used in Conta. Withdrawals cost Base gas and carry no conversion fee. To convert the resulting cBRL, use the separate conversion tab.
+
+- **Reserva** reads the deployed personal vault and its available balance from `matchBalances()`. The free portion uses `withdrawMatured` to protect pending Conta Match rewards. Withdrawing more requires reviewing and accepting the loss returned by `previewWithdraw` before calling `withdraw`.
+- **Vaquinhas** (Vaquitas in Spanish, Kitties in English) lists shared vaults by scanning the Diamond's `SharedReservaCreated` events from Base block 67,424,687 and checking current membership. If your RPC limits log queries, look up the vault by its contract address. The client checks registration and membership before showing the withdrawal form. Vault names are stored off-chain, so Conta Exit identifies vaults by address.
+- A sole member receives cBRL immediately. With two members, either can request a payment to either member. The other has 72 hours to approve or decline. The requester can cancel a pending request. Approval pays the displayed recipient.
+
+Conta Exit does not create vaults, accept deposits or manage membership.
+
 ## Using with an exported Conta private key
 
 1. In the Conta app, go to **Account › Security › Private key** and export your Base wallet key.
