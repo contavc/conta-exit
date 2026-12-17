@@ -606,6 +606,19 @@ dd {
   line-height: 1.55;
   text-wrap: pretty;
 }
+.faq-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: -8px 0 12px;
+}
+.faq-shortcuts button {
+  color: var(--deep);
+  font-size: 15px;
+  min-height: 40px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 
 @media (max-width: 1000px) {
   .shell {

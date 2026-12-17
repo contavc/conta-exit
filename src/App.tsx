@@ -427,6 +427,11 @@ export function App() {
     },
   ];
 
+  function selectMode(option: typeof mode) {
+    setMode(option);
+    setTx({ state: "idle" });
+  }
+
   return (
     <div className="shell" lang={locale}>
       <header className="masthead">
@@ -508,12 +513,10 @@ export function App() {
               {(["convert", "personal", "shared"] as const).map((option) => (
                 <button
                   key={option}
+                  id={`mode-${option}`}
                   disabled={busy}
                   aria-pressed={mode === option}
-                  onClick={() => {
-                    setMode(option);
-                    setTx({ state: "idle" });
-                  }}
+                  onClick={() => selectMode(option)}
                 >
                   {t(option)}
                 </button>
@@ -843,6 +846,9 @@ export function App() {
         <div className="faq-list">
           {(
             [
+              ["faqSavingsQ", "faqSavingsA"],
+              ["faqPersonalQ", "faqPersonalA"],
+              ["faqSharedQ", "faqSharedA"],
               ["faqBrsVsBrlaQ", "faqBrsVsBrlaA"],
               ["faqFeeQ", "faqFeeA"],
               ["faqVerifyQ", "faqVerifyA"],
@@ -855,6 +861,24 @@ export function App() {
                 <Icon name="chevron" />
               </summary>
               <p>{t(aKey)}</p>
+              {qKey === "faqSavingsQ" && (
+                <div className="faq-shortcuts">
+                  {(["personal", "shared"] as const).map((option) => (
+                    <button
+                      key={option}
+                      disabled={busy}
+                      onClick={() => {
+                        selectMode(option);
+                        const tab = document.getElementById(`mode-${option}`);
+                        tab?.focus({ preventScroll: true });
+                        tab?.scrollIntoView({ block: "center" });
+                      }}
+                    >
+                      {t(option === "personal" ? "openPersonal" : "openShared")}
+                    </button>
+                  ))}
+                </div>
+              )}
             </details>
           ))}
         </div>
