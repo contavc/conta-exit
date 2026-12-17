@@ -538,7 +538,7 @@ export function App() {
 
             {mode !== "convert" ? (
               <div className="savings">
-                <p>{t(mode === "personal" ? "withdrawIntro" : "sharedIntro")}</p>
+                {mode === "shared" && <p>{t("sharedIntro")}</p>}
                 {!isConnected && <WalletHint t={t} shared={mode === "shared"} />}
                 {address && isConnected && !wrongNetwork && (
                   <Savings
