@@ -35,6 +35,8 @@ export interface AdmittedV4Pool {
 
 export interface ProtocolSnapshot {
   cbrlAddress: Address;
+  cbrlTotalSupply: bigint;
+  totalBackingCbrl: bigint;
   selfServeFeeBps: number;
   stablecoinPaused: boolean;
   reserves: ReserveSnapshot[];
@@ -169,29 +171,41 @@ export async function fetchProtocolSnapshot(
     return rank(a) - rank(b);
   });
 
-  const [userCbrlBalance, userUsdcBalance, userEthBalance, userFrozen] = account
-    ? await Promise.all([
-        client.readContract({
-          address: cbrlAddress,
-          abi: CBRL_ABI,
-          functionName: "balanceOf",
-          args: [account],
-        }),
-        client.readContract({
-          address: ADDRESSES.usdc,
-          abi: ERC20_ABI,
-          functionName: "balanceOf",
-          args: [account],
-        }),
-        client.getBalance({ address: account }),
-        client.readContract({
-          address: cbrlAddress,
-          abi: CBRL_ABI,
-          functionName: "frozen",
-          args: [account],
-        }),
-      ])
-    : [0n, 0n, 0n, false];
+  const [cbrlTotalSupply, userCbrlBalance, userUsdcBalance, userEthBalance, userFrozen] =
+    await Promise.all([
+      client.readContract({
+        address: cbrlAddress,
+        abi: CBRL_ABI,
+        functionName: "totalSupply",
+      }),
+      account
+        ? client.readContract({
+            address: cbrlAddress,
+            abi: CBRL_ABI,
+            functionName: "balanceOf",
+            args: [account],
+          })
+        : Promise.resolve(0n),
+      account
+        ? client.readContract({
+            address: ADDRESSES.usdc,
+            abi: ERC20_ABI,
+            functionName: "balanceOf",
+            args: [account],
+          })
+        : Promise.resolve(0n),
+      account ? client.getBalance({ address: account }) : Promise.resolve(0n),
+      account
+        ? client.readContract({
+            address: cbrlAddress,
+            abi: CBRL_ABI,
+            functionName: "frozen",
+            args: [account],
+          })
+        : Promise.resolve(false),
+    ]);
+
+  const totalBackingCbrl = reserves.reduce((sum, r) => sum + r.diamondBalanceCbrl, 0n);
 
   // Probe whether `redeem(address,uint256,uint16)` is live on Base (vs still returning
   // WithdrawalQuoteRequired from the legacy stub).
@@ -221,6 +235,8 @@ export async function fetchProtocolSnapshot(
 
   return {
     cbrlAddress,
+    cbrlTotalSupply,
+    totalBackingCbrl,
     selfServeFeeBps: Number(selfServeFeeBps),
     stablecoinPaused,
     reserves,

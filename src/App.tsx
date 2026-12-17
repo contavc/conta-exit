@@ -13,11 +13,13 @@ import {
   ADDRESSES,
   BASESCAN_URL,
   BASE_CHAIN_ID,
-  BRS_V4_POOL_ID,
+  BRLA_PROOF_URL,
+  BRS_PROOF_URL,
   CONTA_APP_URL,
   DEFAULT_BASE_RPC,
   DIAMOND_ABI,
   ERC20_ABI,
+  GITHUB_REPO_URL,
   PERMIT2_ABI,
   SLIPSTREAM_ROUTER_ABI,
   TICK_SPACING,
@@ -51,23 +53,16 @@ type TxPhase =
 
 const SLIPPAGE_OPTIONS = [50, 100, 200] as const;
 
-export function App({
-  rpcUrl,
-  onRpcChange,
-}: {
-  rpcUrl: string;
-  onRpcChange: (next: string) => void;
-}) {
+export function App() {
   const [locale, setLocale] = useState<Locale>("es");
   const [tab, setTab] = useState<OutputTab>("BRS");
   const [amountInput, setAmountInput] = useState("");
   const [slippageBps, setSlippageBps] = useState<number>(100);
-  const [rpcDraft, setRpcDraft] = useState(rpcUrl);
   const [tx, setTx] = useState<TxPhase>({ state: "idle" });
 
   const t = (key: DictKey, vars?: Record<string, string>) => translate(locale, key, vars);
 
-  const publicClient = useMemo(() => makeBasePublicClient(rpcUrl), [rpcUrl]);
+  const publicClient = useMemo(() => makeBasePublicClient(DEFAULT_BASE_RPC), []);
   const queryClient = useQueryClient();
 
   const { address, isConnected } = useAccount();
@@ -80,7 +75,7 @@ export function App({
   const wrongNetwork = isConnected && chainId !== BASE_CHAIN_ID;
 
   const snapshotQuery = useQuery({
-    queryKey: ["protocol-snapshot", rpcUrl, address ?? "anon"],
+    queryKey: ["protocol-snapshot", address ?? "anon"],
     queryFn: () => fetchProtocolSnapshot(publicClient, address),
     refetchInterval: 20_000,
   });
@@ -104,7 +99,6 @@ export function App({
   const usdcQuoteQuery = useQuery({
     queryKey: [
       "usdc-quote",
-      rpcUrl,
       rawContaIn.toString(),
       snapshot?.selfServeFeeBps ?? 250,
       snapshot?.brsV4Pool?.poolId ?? "no-v4",
@@ -116,7 +110,6 @@ export function App({
 
   const usdcQuote = usdcQuoteQuery.data ?? null;
 
-  // Check if user already holds BRS or BRLA in their wallet (e.g., after Step 1 of USDC exit)
   const existingReserveForSwap = useMemo(() => {
     if (tab !== "USDC" || !snapshot) return null;
     if (brsReserve && brsReserve.userBalanceRaw > 0n) return brsReserve;
@@ -127,7 +120,6 @@ export function App({
   const existingSwapQuoteQuery = useQuery({
     queryKey: [
       "existing-reserve-usdc-quote",
-      rpcUrl,
       existingReserveForSwap?.address,
       existingReserveForSwap?.userBalanceRaw.toString(),
       snapshot?.brsV4Pool?.poolId ?? "no-v4",
@@ -153,7 +145,7 @@ export function App({
   }, [existingReserveForSwap, existingSwapQuote]);
 
   const existingAllowanceQuery = useQuery({
-    queryKey: ["allowance", rpcUrl, address, existingReserveForSwap?.address, existingSpender],
+    queryKey: ["allowance", address, existingReserveForSwap?.address, existingSpender],
     enabled: Boolean(address && existingReserveForSwap && existingSpender),
     queryFn: () =>
       publicClient.readContract({
@@ -165,7 +157,7 @@ export function App({
   });
 
   const permit2AllowanceQuery = useQuery({
-    queryKey: ["permit2-allowance", rpcUrl, address, existingReserveForSwap?.address],
+    queryKey: ["permit2-allowance", address, existingReserveForSwap?.address],
     enabled: Boolean(
       address && existingReserveForSwap && existingSwapQuote?.venue === "uniswap_v4",
     ),
@@ -203,7 +195,6 @@ export function App({
     try {
       const hash = await send();
       setTx({ state: "confirming", label, hash });
-      // Accept first mined receipt on Base (no confirmation wait beyond 1st inclusion).
       const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 1 });
       if (receipt.status !== "success") {
         throw new Error("Transaction reverted on-chain.");
@@ -251,7 +242,6 @@ export function App({
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200);
     const minOut = applySlippageBps(freshQuote.amountOut, slippageBps);
 
-    // Best venue is Uniswap v4 (settled via Permit2 -> UniversalRouter)
     if (freshQuote.venue === "uniswap_v4" && freshQuote.v4Key) {
       const erc20Allowance = await publicClient.readContract({
         address: reserve.address,
@@ -280,13 +270,12 @@ export function App({
       });
       const nowSec = Math.floor(Date.now() / 1000);
       if (p2Amount < amountIn || p2Expiration <= nowSec + 60) {
-        const expiration = nowSec + 3600;
         await runTx(t("step2ApprovePermit2Action"), () =>
           writeContractAsync({
             address: ADDRESSES.permit2,
             abi: PERMIT2_ABI,
             functionName: "approve",
-            args: [reserve.address, ADDRESSES.universalRouter, amountIn, expiration],
+            args: [reserve.address, ADDRESSES.universalRouter, amountIn, nowSec + 3600],
             chainId: BASE_CHAIN_ID,
           }),
         );
@@ -312,7 +301,6 @@ export function App({
       return;
     }
 
-    // Fallback / best venue is Aero Slipstream (BRS) or Aerodrome Slipstream (BRLA)
     const isBrs = sameAddress(reserve.address, ADDRESSES.brs);
     const router = isBrs ? ADDRESSES.brsSwapRouter : ADDRESSES.brlaSwapRouter;
     const tickSpacing = isBrs ? TICK_SPACING.brs : TICK_SPACING.brla;
@@ -392,20 +380,39 @@ export function App({
         : t("step2SwapAction", { symbol: existingReserveForSwap.symbol })
     : "";
 
+  const backingPct = useMemo(() => {
+    if (!snapshot || snapshot.cbrlTotalSupply === 0n) return null;
+    const ratio = (Number(snapshot.totalBackingCbrl) / Number(snapshot.cbrlTotalSupply)) * 100;
+    return ratio.toFixed(1);
+  }, [snapshot]);
+
+  const brsSharePct = useMemo(() => {
+    if (!snapshot || !brsReserve || snapshot.totalBackingCbrl === 0n) return 0;
+    return Math.round((Number(brsReserve.diamondBalanceCbrl) / Number(snapshot.totalBackingCbrl)) * 100);
+  }, [snapshot, brsReserve]);
+
   return (
-    <div className="min-h-screen bg-cream px-4 py-8 text-ink sm:px-6">
-      <div className="mx-auto flex max-w-2xl flex-col gap-5">
-        {/* Top bar */}
+    <div className="min-h-screen bg-cream px-4 py-8 text-ink sm:px-6 sm:py-12">
+      <div className="mx-auto flex max-w-lg flex-col gap-6">
+        {/* Clean minimal header */}
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <span className="inline-flex w-fit items-center rounded-full bg-mint px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-mint-ink">
-              {t("badge")}
-            </span>
-            <h1 className="text-2xl font-semibold tracking-tight text-ink">{t("title")}</h1>
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight text-ink">{t("title")}</h1>
+            <p className="mt-0.5 text-xs text-ink-3">{t("subtitle")}</p>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex rounded-lg border border-line bg-surface p-0.5 text-xs font-medium">
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink-2 transition-colors hover:bg-cream-2 hover:text-ink"
+            >
+              <GitHubIcon />
+              <span>{t("githubButton")}</span>
+            </a>
+
+            <div className="flex rounded-lg border border-line bg-surface p-0.5 text-[11px] font-semibold">
               {(["es", "pt", "en"] as const).map((loc) => (
                 <button
                   key={loc}
@@ -421,31 +428,31 @@ export function App({
             </div>
 
             {isConnected && address ? (
-              <div className="flex items-center gap-2">
-                {wrongNetwork ? (
-                  <button
-                    type="button"
-                    disabled={switching}
-                    onClick={() => switchChain({ chainId: BASE_CHAIN_ID })}
-                    className="rounded-xl bg-amber-bg px-3 py-2 text-xs font-semibold text-amber-ink"
-                  >
-                    {t("switchToBase")}
-                  </button>
-                ) : null}
+              wrongNetwork ? (
+                <button
+                  type="button"
+                  disabled={switching}
+                  onClick={() => switchChain({ chainId: BASE_CHAIN_ID })}
+                  className="min-h-[34px] rounded-lg bg-amber-bg px-3 text-xs font-semibold text-amber-ink"
+                >
+                  {t("switchToBase")}
+                </button>
+              ) : (
                 <button
                   type="button"
                   onClick={() => disconnect()}
-                  className="rounded-xl border border-line bg-surface px-3 py-2 font-mono text-xs text-ink hover:bg-cream-2"
+                  className="min-h-[34px] rounded-lg border border-line bg-surface px-2.5 font-mono text-xs text-ink hover:bg-cream-2"
+                  title={t("disconnect")}
                 >
-                  {address.slice(0, 6)}…{address.slice(-4)} · {t("disconnect")}
+                  {address.slice(0, 6)}…{address.slice(-4)}
                 </button>
-              </div>
+              )
             ) : (
               <button
                 type="button"
                 disabled={connecting || connectors.length === 0}
                 onClick={() => connect({ connector: connectors[0] })}
-                className="rounded-xl bg-petrol px-4 py-2 text-sm font-medium text-surface transition-colors hover:bg-petrol-ink disabled:opacity-60"
+                className="min-h-[34px] rounded-lg bg-petrol px-3 text-xs font-semibold text-surface transition-colors hover:bg-petrol-ink disabled:opacity-60"
               >
                 {t("connectWallet")}
               </button>
@@ -453,94 +460,62 @@ export function App({
           </div>
         </header>
 
-        <p className="text-sm leading-relaxed text-ink-2">{t("subtitle")}</p>
-
-        {/* Fee transparency & 0% Pix alternative */}
-        <div className="flex flex-col gap-1.5 rounded-2xl border border-petrol/25 bg-mint/60 px-4 py-3.5 text-xs leading-relaxed text-mint-ink">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong className="font-semibold">{t("feeNoticeTitle")}</strong>
-            <a
-              href={CONTA_APP_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-petrol underline underline-offset-2"
-            >
-              {t("feeNoticeLink")} ↗
-            </a>
-          </div>
-          <p>{t("feeNoticeBody")}</p>
-        </div>
-
-        {/* Self-custody tip */}
-        <div className="rounded-2xl border border-line bg-cream-2 px-4 py-3 text-xs leading-relaxed text-ink-2">
-          {t("selfCustodyTip")}
-        </div>
-
-        {/* Status warnings */}
+        {/* Conditional alerts only when active */}
         {wrongNetwork ? (
-          <div className="rounded-2xl bg-amber-bg px-4 py-3 text-xs font-medium text-amber-ink">
+          <div className="rounded-xl bg-amber-bg px-4 py-2.5 text-xs font-medium text-amber-ink">
             {t("wrongNetwork")}
           </div>
         ) : null}
         {isConnected && snapshot && snapshot.userEthBalance === 0n ? (
-          <div className="rounded-2xl bg-amber-bg px-4 py-3 text-xs font-medium text-amber-ink">
+          <div className="rounded-xl bg-amber-bg px-4 py-2.5 text-xs font-medium text-amber-ink">
             {t("noEthGas")}
           </div>
         ) : null}
         {isConnected && snapshot?.userFrozen ? (
-          <div className="rounded-2xl bg-danger-bg px-4 py-3 text-xs font-medium text-danger-ink">
+          <div className="rounded-xl bg-danger-bg px-4 py-2.5 text-xs font-medium text-danger-ink">
             {t("frozenBanner")}
           </div>
         ) : null}
         {snapshot?.stablecoinPaused ? (
-          <div className="rounded-2xl bg-danger-bg px-4 py-3 text-xs font-medium text-danger-ink">
+          <div className="rounded-xl bg-danger-bg px-4 py-2.5 text-xs font-medium text-danger-ink">
             {t("pausedBanner")}
           </div>
         ) : null}
         {snapshot?.redeemLiveOnChain === false ? (
-          <div className="rounded-2xl bg-amber-bg px-4 py-3 text-xs leading-relaxed text-amber-ink">
+          <div className="rounded-xl bg-amber-bg px-4 py-2.5 text-xs text-amber-ink">
             {t("upgradePendingBanner")}
           </div>
         ) : null}
 
-        {/* Main converter card */}
-        <section className="flex flex-col gap-4 rounded-3xl border border-line bg-surface p-5 shadow-xs sm:p-6">
-          {/* Output selector */}
-          <div className="flex flex-col gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-ink-3">
-              {t("outputLabel")}
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {(["BRS", "BRLA", "USDC"] as const).map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => {
-                    setTab(item);
-                    setTx({ state: "idle" });
-                  }}
-                  className={`min-h-[44px] rounded-xl border text-sm font-semibold transition-colors ${
-                    tab === item
-                      ? "border-petrol bg-petrol text-surface"
-                      : "border-line bg-cream text-ink hover:bg-cream-2"
-                  }`}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
+        {/* Converter card */}
+        <section className="flex flex-col gap-4 rounded-3xl border border-line bg-surface p-5 sm:p-6">
+          <div className="grid grid-cols-3 gap-2">
+            {(["BRS", "BRLA", "USDC"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => {
+                  setTab(item);
+                  setTx({ state: "idle" });
+                }}
+                className={`min-h-[42px] rounded-xl border text-sm font-semibold transition-colors ${
+                  tab === item
+                    ? "border-petrol bg-petrol text-surface"
+                    : "border-line bg-cream text-ink hover:bg-cream-2"
+                }`}
+              >
+                {item}
+              </button>
+            ))}
           </div>
 
-          {/* Amount input */}
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-xs text-ink-3">
-              <label htmlFor="cbrl-amount" className="font-semibold uppercase tracking-wide">
-                {t("amountLabel")}
-              </label>
+              <label htmlFor="cbrl-amount">{t("amountLabel")}</label>
               <span>
                 {t("balanceLabel")}:{" "}
                 <strong className="font-mono text-ink">
-                  {snapshot ? formatTokenAmount(snapshot.userCbrlBalance, 18, 4) : "—"} cBRL
+                  {snapshot ? formatTokenAmount(snapshot.userCbrlBalance, 18, 2) : "—"} cBRL
                 </strong>
               </span>
             </div>
@@ -553,7 +528,7 @@ export function App({
                 placeholder="0.00"
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
-                className="w-full bg-transparent text-2xl font-semibold text-ink outline-none placeholder:text-ink-3/60"
+                className="w-full bg-transparent text-2xl font-semibold text-ink outline-none placeholder:text-ink-3/50"
               />
               <span className="text-sm font-semibold text-ink-2">cBRL</span>
               {isConnected && snapshot && snapshot.userCbrlBalance > 0n ? (
@@ -568,85 +543,63 @@ export function App({
             </div>
           </div>
 
-          {/* Slippage controls for USDC */}
-          {tab === "USDC" ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-ink-3">{t("slippageLabel")}</span>
-              <div className="flex items-center gap-1.5">
-                {SLIPPAGE_OPTIONS.map((bps) => (
-                  <button
-                    key={bps}
-                    type="button"
-                    onClick={() => setSlippageBps(bps)}
-                    className={`rounded-lg border px-2.5 py-1 font-medium ${
-                      slippageBps === bps
-                        ? "border-petrol bg-petrol text-surface"
-                        : "border-line bg-cream text-ink-2 hover:bg-cream-2"
-                    }`}
-                  >
-                    {(bps / 100).toFixed(1)}%
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
+          {/* Compact quote summary */}
+          <div className="flex flex-col gap-2 rounded-2xl bg-cream px-4 py-3 text-xs">
+            <Row
+              label={t("protocolFee")}
+              value={snapshot ? formatBps(snapshot.selfServeFeeBps) : "2.50%"}
+            />
 
-          {/* Quote / breakdown box */}
-          <div className="flex flex-col gap-2 rounded-2xl bg-cream p-4 text-xs">
             {tab !== "USDC" && selectedReserve ? (
-              <>
-                <Row
-                  label={t("protocolFee")}
-                  value={snapshot ? formatBps(snapshot.selfServeFeeBps) : "2.50%"}
-                />
-                <Row
-                  label={t("estimatedOut")}
-                  strong
-                  value={
-                    redeemBreakdown && redeemBreakdown.netReserveOut > 0n
-                      ? `${formatTokenAmount(redeemBreakdown.netReserveOut, selectedReserve.decimals, 6)} ${selectedReserve.symbol}`
-                      : `0 ${selectedReserve.symbol}`
-                  }
-                />
-                <Row
-                  label={t("reserveLiquidity")}
-                  value={`${formatTokenAmount(selectedReserve.diamondBalanceRaw, selectedReserve.decimals, 2)} ${selectedReserve.symbol}`}
-                />
-                <Row label={t("routeLabel")} value={`Diamond.redeem(${selectedReserve.symbol})`} />
-              </>
+              <Row
+                label={t("estimatedOut")}
+                strong
+                value={
+                  redeemBreakdown && redeemBreakdown.netReserveOut > 0n
+                    ? `${formatTokenAmount(redeemBreakdown.netReserveOut, selectedReserve.decimals, 4)} ${selectedReserve.symbol}`
+                    : `0 ${selectedReserve.symbol}`
+                }
+              />
             ) : null}
 
             {tab === "USDC" ? (
               <>
-                <div className="mb-1 flex items-center justify-between">
-                  <span className="text-ink-3">{t("routeLabel")}</span>
-                  <span className="rounded-full bg-mint px-2.5 py-0.5 text-[11px] font-semibold text-mint-ink">
-                    {t("usdcRouteBadge")}
-                  </span>
-                </div>
                 {rawContaIn > 0n && usdcQuoteQuery.isFetching ? (
                   <p className="text-ink-3">{t("loadingQuote")}</p>
                 ) : usdcQuote ? (
                   <>
                     <Row
-                      label={t("protocolFee")}
-                      value={formatBps(snapshot?.selfServeFeeBps ?? 250)}
-                    />
-                    <Row
                       label={t("estimatedOut")}
                       strong
                       value={`${formatTokenAmount(usdcQuote.netUsdcOut, 6, 4)} USDC`}
                     />
-                    <Row
-                      label="DEX"
-                      value={`${usdcQuote.venueLabel} (via ${usdcQuote.reserve.symbol})`}
-                    />
+                    <Row label={t("routeLabel")} value={usdcQuote.venueLabel} />
                   </>
                 ) : rawContaIn > 0n ? (
                   <p className="text-danger-ink">{t("noQuote")}</p>
                 ) : (
                   <Row label={t("estimatedOut")} value="0 USDC" />
                 )}
+
+                <div className="flex items-center justify-between border-t border-line/70 pt-2">
+                  <span className="text-ink-3">{t("slippageLabel")}</span>
+                  <div className="flex gap-1">
+                    {SLIPPAGE_OPTIONS.map((bps) => (
+                      <button
+                        key={bps}
+                        type="button"
+                        onClick={() => setSlippageBps(bps)}
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                          slippageBps === bps
+                            ? "bg-petrol text-surface"
+                            : "bg-surface text-ink-3 hover:text-ink"
+                        }`}
+                      >
+                        {(bps / 100).toFixed(1)}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </>
             ) : null}
           </div>
@@ -658,7 +611,6 @@ export function App({
             <p className="text-xs font-medium text-danger-ink">{t("insufficientLiquidity")}</p>
           ) : null}
 
-          {/* Primary CTA */}
           {!isConnected ? (
             <button
               type="button"
@@ -693,42 +645,40 @@ export function App({
             </button>
           )}
 
-          {/* Step 2 / Existing reserve direct DEX swap box (Uniswap v4 or Aero best venue) */}
+          {/* Step 2 only when user holds BRS/BRLA in USDC tab */}
           {isConnected && tab === "USDC" && existingReserveForSwap ? (
-            <div className="flex flex-col gap-2.5 rounded-2xl border border-line bg-cream-2 p-4">
-              <div className="flex flex-col gap-0.5">
-                <span className="text-xs font-semibold text-ink">
-                  {t("existingReserveSwapTitle", { symbol: existingReserveForSwap.symbol })}
-                </span>
-                <span className="text-xs text-ink-2">
-                  {t("existingReserveSwapCopy", {
+            <div className="flex flex-col gap-2 rounded-2xl border border-line bg-cream-2 p-3.5">
+              <div className="flex items-center justify-between text-xs">
+                <strong className="text-ink">
+                  {t("existingReserveSwapTitle", {
                     symbol: existingReserveForSwap.symbol,
                     balance: formatTokenAmount(
                       existingReserveForSwap.userBalanceRaw,
                       existingReserveForSwap.decimals,
-                      4,
+                      2,
                     ),
                   })}
-                  {existingSwapQuote
-                    ? ` ≈ ${formatTokenAmount(existingSwapQuote.amountOut, 6, 4)} USDC (${existingSwapQuote.venueLabel})`
-                    : ""}
-                </span>
+                </strong>
+                {existingSwapQuote ? (
+                  <span className="font-mono text-ink-2">
+                    ≈ {formatTokenAmount(existingSwapQuote.amountOut, 6, 4)} USDC
+                  </span>
+                ) : null}
               </div>
               <button
                 type="button"
                 disabled={busy || wrongNetwork || !existingSwapQuote}
                 onClick={() => void handleSwapExistingReserveToUsdc(existingReserveForSwap)}
-                className="min-h-[44px] rounded-xl bg-ink px-4 text-xs font-semibold text-surface transition-colors hover:bg-ink-2 disabled:opacity-50"
+                className="min-h-[42px] rounded-xl bg-ink px-4 text-xs font-semibold text-surface transition-colors hover:bg-ink-2 disabled:opacity-50"
               >
                 {step2ButtonLabel}
               </button>
             </div>
           ) : null}
 
-          {/* Transaction feedback */}
           {tx.state !== "idle" ? (
             <div
-              className={`rounded-2xl px-4 py-3 text-xs leading-relaxed ${
+              className={`rounded-xl px-3.5 py-2.5 text-xs ${
                 tx.state === "error"
                   ? "bg-danger-bg text-danger-ink"
                   : tx.state === "done"
@@ -736,9 +686,9 @@ export function App({
                     : "bg-cream-2 text-ink-2"
               }`}
             >
-              {tx.state === "signing" ? <p>{t("txPending")}</p> : null}
+              {tx.state === "signing" ? t("txPending") : null}
               {tx.state === "confirming" ? (
-                <p>
+                <span>
                   {t("txConfirming")}{" "}
                   <a
                     href={`${BASESCAN_URL}/tx/${tx.hash}`}
@@ -748,11 +698,11 @@ export function App({
                   >
                     {t("viewOnBasescan")}
                   </a>
-                </p>
+                </span>
               ) : null}
               {tx.state === "done" ? (
-                <p>
-                  {t("txSuccess")}:{" "}
+                <span>
+                  {t("txSuccess")} ·{" "}
                   <a
                     href={`${BASESCAN_URL}/tx/${tx.hash}`}
                     target="_blank"
@@ -761,109 +711,133 @@ export function App({
                   >
                     {t("viewOnBasescan")} ↗
                   </a>
-                </p>
+                </span>
               ) : null}
-              {tx.state === "error" ? <p>{tx.message}</p> : null}
+              {tx.state === "error" ? tx.message : null}
             </div>
           ) : null}
+
+          {/* Clean 2.5% crypto vs 0% Pix footnote */}
+          <p className="text-center text-xs leading-relaxed text-ink-3">
+            {t("pixFootnotePrefix")}
+            <a
+              href={CONTA_APP_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-petrol underline underline-offset-2"
+            >
+              {t("pixFootnoteApp")}
+            </a>
+            {t("pixFootnoteSuffix")}
+          </p>
         </section>
 
-        {/* Live Diamond Reserves & Contract Verification */}
-        <section className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-2.5 rounded-2xl border border-line bg-surface p-4 text-xs">
-            <h2 className="font-semibold uppercase tracking-wide text-ink-3">
-              {t("reservesTitle")}
-            </h2>
-            {snapshot ? (
-              snapshot.reserves.map((r) => (
-                <div key={r.address} className="flex items-center justify-between">
-                  <span className="font-medium text-ink">
-                    {r.symbol} {!r.enabled ? "(disabled)" : ""}
-                  </span>
-                  <span className="font-mono text-ink-2">
-                    {formatTokenAmount(r.diamondBalanceRaw, r.decimals, 2)}
-                  </span>
-                </div>
-              ))
-            ) : (
-              <span className="text-ink-3">…</span>
-            )}
-            {isConnected && snapshot ? (
-              <div className="mt-1 border-t border-line pt-2 text-[11px] text-ink-3">
-                USDC:{" "}
-                <strong className="font-mono text-ink">
-                  {formatTokenAmount(snapshot.userUsdcBalance, 6, 4)}
+        {/* What is cBRL, live backing & proof of reserves */}
+        <section className="flex flex-col gap-5 rounded-3xl border border-line bg-surface p-5 sm:p-6">
+          <div>
+            <h2 className="text-sm font-semibold text-ink">{t("aboutTitle")}</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-ink-2">{t("aboutBody")}</p>
+          </div>
+
+          <div className="border-t border-line pt-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-3">
+                {t("liquidityTitle")}
+              </h3>
+              {backingPct ? (
+                <span className="rounded-full bg-mint px-2.5 py-0.5 text-[11px] font-semibold text-mint-ink">
+                  {t("backedBadge", { pct: backingPct })}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 rounded-2xl bg-cream p-3.5">
+              <div>
+                <span className="block text-[11px] text-ink-3">{t("supplyLabel")}</span>
+                <strong className="mt-0.5 block font-mono text-base font-semibold text-ink">
+                  {snapshot ? formatTokenAmount(snapshot.cbrlTotalSupply, 18, 2) : "—"}
                 </strong>
               </div>
-            ) : null}
-          </div>
+              <div>
+                <span className="block text-[11px] text-ink-3">{t("backingLabel")}</span>
+                <strong className="mt-0.5 block font-mono text-base font-semibold text-ink">
+                  {snapshot ? formatTokenAmount(snapshot.totalBackingCbrl, 18, 2) : "—"}
+                </strong>
+              </div>
+            </div>
 
-          <div className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4 text-xs">
-            <h2 className="font-semibold uppercase tracking-wide text-ink-3">
-              {t("contractsTitle")}
-            </h2>
-            <AddressLink label="Diamond" address={ADDRESSES.diamond} />
-            <AddressLink label="cBRL" address={snapshot?.cbrlAddress ?? ADDRESSES.cbrl} />
-            <AddressLink label="BRS" address={ADDRESSES.brs} />
-            <AddressLink label="BRLA" address={ADDRESSES.brla} />
-            <AddressLink label="USDC" address={ADDRESSES.usdc} />
-            <AddressLink label="Uni v4 PoolManager" address={ADDRESSES.uniswapV4PoolManager} />
-            <AddressLink label="Uni UniversalRouter" address={ADDRESSES.universalRouter} />
-            <AddressLink label="Aero BRS/USDC Pool" address={ADDRESSES.brsUsdcPool} />
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-ink-3">Uni v4 BRS Pool ID</span>
-              <span
-                className="font-mono text-ink-2"
-                title={snapshot?.brsV4Pool?.poolId ?? BRS_V4_POOL_ID}
-              >
-                {(snapshot?.brsV4Pool?.poolId ?? BRS_V4_POOL_ID).slice(0, 8)}…
-                {(snapshot?.brsV4Pool?.poolId ?? BRS_V4_POOL_ID).slice(-6)}
-              </span>
+            {/* Reserve split bar */}
+            {snapshot && snapshot.totalBackingCbrl > 0n ? (
+              <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-cream-2">
+                <div className="bg-petrol" style={{ width: `${brsSharePct}%` }} />
+                <div className="bg-petrol/40" style={{ width: `${100 - brsSharePct}%` }} />
+              </div>
+            ) : null}
+
+            {/* Live reserve balances + Proof of Reserves links */}
+            <div className="mt-3 flex flex-col divide-y divide-line text-xs">
+              {brsReserve ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-petrol" />
+                    <span className="font-semibold text-ink">BRS</span>
+                    <span className="font-mono text-ink-2">
+                      {formatTokenAmount(brsReserve.diamondBalanceRaw, brsReserve.decimals, 2)}
+                    </span>
+                  </div>
+                  <a
+                    href={BRS_PROOF_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-petrol hover:underline"
+                  >
+                    {t("proofBrsLabel")} ↗
+                  </a>
+                </div>
+              ) : null}
+
+              {brlaReserve ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-petrol/40" />
+                    <span className="font-semibold text-ink">BRLA</span>
+                    <span className="font-mono text-ink-2">
+                      {formatTokenAmount(brlaReserve.diamondBalanceRaw, brlaReserve.decimals, 2)}
+                    </span>
+                  </div>
+                  <a
+                    href={BRLA_PROOF_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-petrol hover:underline"
+                  >
+                    {t("proofBrlaLabel")} ↗
+                  </a>
+                </div>
+              ) : null}
             </div>
           </div>
-        </section>
 
-        {/* Custom Base RPC selector */}
-        <footer className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4 text-xs">
-          <div className="flex items-center justify-between">
-            <label htmlFor="rpc-input" className="font-semibold uppercase tracking-wide text-ink-3">
-              {t("rpcLabel")}
-            </label>
-            {rpcUrl !== DEFAULT_BASE_RPC ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setRpcDraft(DEFAULT_BASE_RPC);
-                  onRpcChange(DEFAULT_BASE_RPC);
-                }}
-                className="text-petrol underline"
-              >
-                {t("rpcReset")}
-              </button>
-            ) : null}
-          </div>
-          <div className="flex gap-2">
-            <input
-              id="rpc-input"
-              type="url"
-              value={rpcDraft}
-              onChange={(e) => setRpcDraft(e.target.value)}
-              className="flex-1 rounded-xl border border-line bg-cream px-3 py-2 font-mono text-xs text-ink outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                const next = rpcDraft.trim();
-                if (next.startsWith("http://") || next.startsWith("https://")) {
-                  onRpcChange(next);
-                }
-              }}
-              className="rounded-xl border border-line bg-cream-2 px-3 py-2 font-semibold text-ink hover:bg-line/40"
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-3">
+            <a
+              href={`${BASESCAN_URL}/address/${ADDRESSES.diamond}`}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-petrol hover:underline"
             >
-              OK
-            </button>
+              {t("verifyOnBasescan")} ↗
+            </a>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 font-medium text-ink-2 hover:text-petrol hover:underline"
+            >
+              <GitHubIcon />
+              <span>{t("viewSourceGithub")} ↗</span>
+            </a>
           </div>
-        </footer>
+        </section>
       </div>
     </div>
   );
@@ -880,18 +854,10 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
   );
 }
 
-function AddressLink({ label, address }: { label: string; address: Address }) {
+function GitHubIcon() {
   return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-ink-3">{label}</span>
-      <a
-        href={`${BASESCAN_URL}/address/${address}`}
-        target="_blank"
-        rel="noreferrer"
-        className="font-mono text-petrol hover:underline"
-      >
-        {address.slice(0, 6)}…{address.slice(-4)} ↗
-      </a>
-    </div>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+    </svg>
   );
 }

@@ -1,4 +1,4 @@
-import { StrictMode, useMemo, useState } from "react";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
@@ -13,21 +13,14 @@ const queryClient = new QueryClient({
   },
 });
 
-function Root() {
-  const [rpcUrl, setRpcUrl] = useState(DEFAULT_BASE_RPC);
-  const config = useMemo(() => makeWagmiConfig(rpcUrl), [rpcUrl]);
-
-  return (
-    <WagmiProvider config={config}>
-      <QueryClientProvider client={queryClient}>
-        <App rpcUrl={rpcUrl} onRpcChange={setRpcUrl} />
-      </QueryClientProvider>
-    </WagmiProvider>
-  );
-}
+const wagmiConfig = makeWagmiConfig(DEFAULT_BASE_RPC);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Root />
+    <WagmiProvider config={wagmiConfig}>
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
+    </WagmiProvider>
   </StrictMode>,
 );

@@ -4,6 +4,13 @@ Open-source, 100% static client-side web interface to convert **ContaBRL (cBRL)*
 
 Every read and transaction goes straight from your browser to a Base RPC endpoint and the verified on-chain contracts.
 
+## Proof of Reserves
+
+cBRL (ContaBRL) is backed 1:1 on-chain by Brazilian real stablecoins held in the Conta Diamond contract on Base:
+
+- **BRS Proof of Reserves (Fact Finance / Nora)**: https://fact.finance/en/reserves/nora/?frame=true
+- **BRLA Transparency & Proof of Reserves (BRLA Digital)**: https://brladigital.notion.site/BRLA-Transparency-Page-238ba143aa2f4338902ee91ebe50298a
+
 ## Fees
 
 - **cBRL → any other crypto (BRS, BRLA, USDC)**: **2.5% protocol fee** enforced on-chain (`selfServeFeeBps`).
