@@ -8,6 +8,8 @@ export const GITHUB_REPO_URL = "https://github.com/contavc/conta-exit";
 export const BRS_PROOF_URL = "https://fact.finance/en/reserves/nora/?frame=true";
 export const BRLA_PROOF_URL =
   "https://brladigital.notion.site/BRLA-Transparency-Page-238ba143aa2f4338902ee91ebe50298a";
+export const BRS_SOCIAL_URL = "https://x.com/norafinancexyz";
+export const BRLA_SOCIAL_URL = "https://x.com/aveniaio";
 
 export const ADDRESSES = {
   diamond: "0xe9bC7BF4ed3D8a4Fc7644B700D25f42021a1a1D9" as Address,

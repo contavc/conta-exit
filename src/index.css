@@ -457,7 +457,17 @@ h3 {
 .reserves h2 {
   color: var(--ink);
 }
-.reserves .row a {
+.intro p a,
+.breakdown .row a {
+  text-decoration: underline;
+  text-decoration-color: rgba(36, 90, 102, 0.35);
+  text-underline-offset: 3px;
+}
+.intro p a:hover,
+.breakdown .row a:hover {
+  text-decoration-color: currentColor;
+}
+.reserves > .row a {
   margin-left: auto;
 }
 .live {
@@ -597,7 +607,7 @@ dd {
   .reserves > .row {
     gap: 10px 16px;
   }
-  .reserves .row a {
+  .reserves > .row a {
     margin-left: 0;
   }
   .proofs {

@@ -16,7 +16,9 @@ import {
   BASESCAN_URL,
   BASE_CHAIN_ID,
   BRLA_PROOF_URL,
+  BRLA_SOCIAL_URL,
   BRS_PROOF_URL,
+  BRS_SOCIAL_URL,
   CONTA_APP_URL,
   DEFAULT_BASE_RPC,
   DIAMOND_ABI,
@@ -412,8 +414,20 @@ export function App() {
       ? Number(brsReserve.diamondBalanceCbrl) / Number(snapshot.totalBackingCbrl)
       : null;
   const reserveRows = [
-    { symbol: "BRS", reserve: brsReserve, href: BRS_PROOF_URL, source: "Fact Finance · Nora" },
-    { symbol: "BRLA", reserve: brlaReserve, href: BRLA_PROOF_URL, source: "BRLA Digital" },
+    {
+      symbol: "BRS",
+      reserve: brsReserve,
+      href: BRS_PROOF_URL,
+      socialHref: BRS_SOCIAL_URL,
+      source: "Fact Finance · Nora",
+    },
+    {
+      symbol: "BRLA",
+      reserve: brlaReserve,
+      href: BRLA_PROOF_URL,
+      socialHref: BRLA_SOCIAL_URL,
+      source: "Avenia · BRLA",
+    },
   ];
 
   return (
@@ -464,7 +478,7 @@ export function App() {
           <h1>
             {t("title")} <em>cBRL</em>
           </h1>
-          <p>{t("aboutBody")}</p>
+          <p>{linkReserveSymbols(t("aboutBody"))}</p>
           <p>{t("independence")}</p>
           <details>
             <summary>
@@ -747,9 +761,11 @@ export function App() {
               )}
             </div>
             <div className="row">
-              {reserveRows.map(({ symbol, reserve }) => (
+              {reserveRows.map(({ symbol, reserve, socialHref }) => (
                 <div key={symbol}>
-                  <span>{symbol}</span>{" "}
+                  <a href={socialHref} target="_blank" rel="noreferrer">
+                    {symbol}
+                  </a>{" "}
                   <strong>
                     {reserve ? amount(reserve.diamondBalanceRaw, reserve.decimals) : "—"}
                   </strong>
@@ -769,6 +785,24 @@ export function App() {
       </section>
     </div>
   );
+}
+
+function linkReserveSymbols(text: string) {
+  return text.split(/\b(BRS|BRLA)\b/).map((part, index) => {
+    if (part === "BRS" || part === "BRLA") {
+      return (
+        <a
+          key={`${part}-${index}`}
+          href={part === "BRS" ? BRS_SOCIAL_URL : BRLA_SOCIAL_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {part}
+        </a>
+      );
+    }
+    return part;
+  });
 }
 
 function GitHubIcon() {
