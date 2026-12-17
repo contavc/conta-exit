@@ -105,7 +105,7 @@ export const DICT = {
       "Si ves «Sin perder Conta Match» en Reserva, toca el monto indicado o ingresa uno menor. Si retiras más, verás cuánto perderías del bono pendiente antes de confirmar. Recibes cBRL en tu wallet sin comisión de retiro. Solo pagas el gas de Base en ETH.",
     faqSharedQ: "¿Quién tiene que aprobar un retiro de una vaquita?",
     faqSharedA:
-      "Si eres la única persona en la vaquita, recibes los cBRL de inmediato. Si son dos, elige quién recibe el dinero, ingresa el monto y toca «Solicitar retiro». La otra persona tiene 72 horas para aprobar o rechazar la solicitud en Vaquitas. Si vence sin aprobación, el dinero sigue en la vaquita.",
+      "Si son dos, la otra persona tiene 72 horas para aprobar o rechazar tu solicitud directamente en Conta Exit, sin abrir la app de Conta. Debe conectar su propia wallet de Conta y entrar en Vaquitas para revisar el monto y el destinatario antes de decidir. Si aprueba, el dinero se transfiere automáticamente. Si rechaza la solicitud o vence el plazo, el dinero sigue en la vaquita. Si eres la única persona en la vaquita, recibes los cBRL de inmediato.",
     faqBrsVsBrlaQ: "¿Por qué hay más reservas en BRS que en BRLA?",
     faqBrsVsBrlaA:
       "Principalmente porque BRS tiene hoy una mayor liquidez on-chain frente a USDC, al menos en la red Base, lo que permite convertir montos mayores con menor deslizamiento. Todas las reservas (BRS y BRLA) respaldan cBRL 1:1 directamente en el contrato inteligente.",
@@ -223,7 +223,7 @@ export const DICT = {
       "Se aparecer “Sem perder Conta Match” na Reserva, toque no valor indicado ou digite um valor menor. Se resgatar mais, você verá quanto perderia do bônus pendente antes de confirmar. Você recebe cBRL na sua carteira sem tarifa de resgate. Só paga o gás da rede Base em ETH.",
     faqSharedQ: "Quem precisa aprovar o resgate de uma vaquinha?",
     faqSharedA:
-      "Se só você participa da vaquinha, recebe o cBRL na hora. Se forem duas pessoas, escolha quem vai receber, digite o valor e toque em “Pedir resgate”. A outra pessoa tem 72 horas para aprovar ou recusar o pedido em Vaquinhas. Se o prazo vencer sem aprovação, o dinheiro continua na vaquinha.",
+      "Se forem duas pessoas, a outra tem 72 horas para aprovar ou recusar seu pedido diretamente na Conta Exit, sem abrir o app da Conta. Para isso, ela conecta a própria carteira da Conta, entra em Vaquinhas e confere o valor e quem vai receber antes de decidir. Se ela aprovar, o dinheiro é transferido automaticamente. Se ela recusar ou o prazo vencer, o dinheiro continua na vaquinha. Se só você participa da vaquinha, recebe o cBRL na hora.",
     faqBrsVsBrlaQ: "Por que há mais reservas em BRS do que em BRLA?",
     faqBrsVsBrlaA:
       "Principalmente porque o BRS tem hoje uma liquidez on-chain maior em relação ao USDC, ao menos na rede Base, o que permite converter valores maiores com menor impacto de preço. Todas as reservas (BRS e BRLA) lastreiam o cBRL 1:1 diretamente no contrato inteligente.",
@@ -341,7 +341,7 @@ export const DICT = {
       "If you see “Without losing Conta Match” in Reserva, tap the amount beside it or enter a smaller amount. If you withdraw more, you’ll see how much of your pending reward you’d lose before you confirm. You receive cBRL in your wallet with no withdrawal fee. You only pay Base gas in ETH.",
     faqSharedQ: "Who needs to approve a withdrawal from a kitty?",
     faqSharedA:
-      "If you’re the only member, you receive cBRL immediately. If there are two members, choose the recipient, enter the amount and select “Request withdrawal”. The other member has 72 hours to approve or decline the request in Kitties. If it expires without approval, the funds stay in the kitty.",
+      "If there are two members, the other member has 72 hours to approve or decline your request directly in Conta Exit without opening the Conta app. They connect their own Conta wallet, open Kitties and review the amount and recipient before deciding. Approval transfers the funds automatically. If they decline or the request expires, the funds stay in the kitty. If you’re the only member, you receive cBRL immediately.",
     faqBrsVsBrlaQ: "Why are there more reserves in BRS than in BRLA?",
     faqBrsVsBrlaA:
       "Mainly because BRS currently has deeper on-chain liquidity against USDC, at least on Base, allowing larger conversions with less price impact. Both BRS and BRLA back cBRL 1:1 directly inside the smart contract.",
