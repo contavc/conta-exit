@@ -1,4 +1,4 @@
-import { parseAbi, parseAbiItem, type Address } from "viem";
+import { parseAbi, parseAbiItem, zeroAddress, type Address } from "viem";
 import { ADDRESSES, CBRL_ABI, sameAddress } from "./contracts";
 import type { BasePublicClient } from "./quotes";
 import { parseAmountInput } from "./math";
@@ -6,6 +6,7 @@ import { parseAmountInput } from "./math";
 const registry = {
   address: ADDRESSES.diamond,
   abi: parseAbi([
+    "function reservaAddresses(address account, uint256 offset) view returns (address personal, address[] shared, uint256 nextOffset)",
     "function isSavingsVaultDeployed(address owner) view returns (bool)",
     "function savingsVaultOf(address owner) view returns (address)",
     "function isSharedReserva(address vault) view returns (bool)",
@@ -36,13 +37,36 @@ export function parseWithdrawal(raw: string) {
   return /[.,]\d{19}/.test(raw) ? null : parseAmountInput(raw);
 }
 
-export async function readPersonal(client: BasePublicClient, account: Address) {
+function directoryPage(
+  client: BasePublicClient,
+  account: Address,
+  offset: bigint,
+  blockNumber?: bigint,
+) {
+  return client.readContract({
+    ...registry,
+    functionName: "reservaAddresses",
+    args: [account, offset],
+    blockNumber,
+  });
+}
+
+async function personalAddress(client: BasePublicClient, account: Address) {
+  // Older diamonds and those still backfilling the directory use the original views.
+  const page = await directoryPage(client, account, 0n).catch(() => null);
+  if (page) return page[0] === zeroAddress ? null : page[0];
+
   const args = [account] as const;
   // savingsVaultOf also returns predicted addresses for undeployed vaults.
   if (!(await client.readContract({ ...registry, functionName: "isSavingsVaultDeployed", args }))) {
     return null;
   }
-  const address = await client.readContract({ ...registry, functionName: "savingsVaultOf", args });
+  return client.readContract({ ...registry, functionName: "savingsVaultOf", args });
+}
+
+export async function readPersonal(client: BasePublicClient, account: Address) {
+  const address = await personalAddress(client, account);
+  if (!address) return null;
   const [available, , principal] = await client.readContract({
     address,
     abi: PERSONAL_ABI,
@@ -65,6 +89,23 @@ export async function discoverShared(
   signal?: AbortSignal,
 ) {
   const latest = await client.getBlockNumber();
+  const first = await directoryPage(client, account, 0n, latest).catch(() => null);
+  signal?.throwIfAborted();
+  if (first) {
+    const addresses = [...first[1]];
+    let offset = first[2];
+    // A page of former memberships can be empty and still have a successor.
+    while (offset !== 0n) {
+      const [, page, next] = await directoryPage(client, account, offset, latest);
+      signal?.throwIfAborted();
+      if (next !== 0n && next <= offset) throw new Error("Invalid Reserva directory cursor");
+      addresses.push(...page);
+      offset = next;
+    }
+    return addresses;
+  }
+
+  // Until publication, discover existing vaults from the original registry events.
   const vaults = new Set<Address>();
   // Public RPCs cap eth_getLogs ranges and require a contract address.
   for (let end = latest; end >= FIRST_BLOCK; end -= 4n * RANGE) {

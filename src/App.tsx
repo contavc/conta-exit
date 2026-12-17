@@ -1,7 +1,7 @@
-import { Reserva, Vaquitas } from "./components/Savings";
+import { Reserva, Vaquitas, WalletHint, openWalletHelp } from "./components/Savings";
 import { ContaMark, Icon, TokenMark } from "./components/Marks";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount, useConnect, useDisconnect, useSwitchChain, useWriteContract } from "wagmi";
 import { formatUnits, type Address, type Hex } from "viem";
@@ -427,6 +427,10 @@ export function App() {
     },
   ];
 
+  useEffect(() => {
+    if (window.location.hash === "#wallet-help") openWalletHelp();
+  }, []);
+
   function selectMode(option: typeof mode) {
     setMode(option);
     setTx({ state: "idle" });
@@ -535,6 +539,7 @@ export function App() {
             {mode !== "convert" ? (
               <div className="savings">
                 <p>{t(mode === "personal" ? "withdrawIntro" : "sharedIntro")}</p>
+                {!isConnected && <WalletHint t={t} shared={mode === "shared"} />}
                 {address && isConnected && !wrongNetwork && (
                   <Savings
                     key={address}
@@ -847,6 +852,7 @@ export function App() {
           {(
             [
               ["faqSavingsQ", "faqSavingsA"],
+              ["faqWalletQ", "faqWalletA"],
               ["faqPersonalQ", "faqPersonalA"],
               ["faqSharedQ", "faqSharedA"],
               ["faqBrsVsBrlaQ", "faqBrsVsBrlaA"],
@@ -855,12 +861,29 @@ export function App() {
               ["faqOfflineQ", "faqOfflineA"],
             ] as const
           ).map(([qKey, aKey], index) => (
-            <details key={qKey} open={index === 0}>
+            <details
+              key={qKey}
+              id={qKey === "faqWalletQ" ? "wallet-help" : undefined}
+              open={index === 0}
+            >
               <summary>
                 <span>{t(qKey)}</span>
                 <Icon name="chevron" />
               </summary>
-              <p>{t(aKey)}</p>
+              {qKey === "faqWalletQ" ? (
+                <>
+                  <ol>
+                    <li>{t(aKey)}</li>
+                    <li>{t("faqWalletImport")}</li>
+                    <li>{t("faqWalletConnect")}</li>
+                  </ol>
+                  <p>
+                    <strong>{t("faqWalletSafety")}</strong>
+                  </p>
+                </>
+              ) : (
+                <p>{t(aKey)}</p>
+              )}
               {qKey === "faqSavingsQ" && (
                 <div className="faq-shortcuts">
                   {(["personal", "shared"] as const).map((option) => (

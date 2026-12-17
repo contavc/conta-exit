@@ -606,6 +606,22 @@ dd {
   line-height: 1.55;
   text-wrap: pretty;
 }
+.wallet-hint a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#wallet-help {
+  scroll-margin-top: 18px;
+}
+#wallet-help ol {
+  padding: 0 18px 14px 22px;
+  list-style: decimal;
+  color: var(--text);
+  font-size: 15px;
+}
+#wallet-help li + li {
+  margin-top: 10px;
+}
 .faq-shortcuts {
   display: flex;
   flex-wrap: wrap;
@@ -868,12 +884,10 @@ dd {
 .savings p {
   font-size: 14px;
 }
-.savings details,
 .pending-request {
   margin-top: 0;
 }
-.savings select,
-.savings input[type="text"] {
+.savings select {
   display: block;
   width: 100%;
   padding: 10px;

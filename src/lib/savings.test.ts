@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { encodeFunctionData, parseEther, zeroHash, type Address } from "viem";
+import { encodeFunctionData, parseEther, zeroAddress, zeroHash, type Address } from "viem";
 import { ADDRESSES } from "./contracts";
 import type { BasePublicClient } from "./quotes";
 import {
@@ -50,14 +50,36 @@ describe("Reserva withdrawals", () => {
   });
 
   it("does not read a predicted vault", async () => {
-    const readContract = vi.fn().mockResolvedValue(false);
+    const readContract = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("No directory"))
+      .mockResolvedValue(false);
     expect(await readPersonal(mockClient({ readContract }), account)).toBeNull();
-    expect(readContract).toHaveBeenCalledOnce();
+    expect(readContract).toHaveBeenCalledTimes(2);
+    expect(readContract).toHaveBeenLastCalledWith(
+      expect.objectContaining({ functionName: "isSavingsVaultDeployed" }),
+    );
+  });
+
+  it("reads the deployed personal address directly and accepts a missing Reserva", async () => {
+    const readContract = vi
+      .fn()
+      .mockResolvedValueOnce([zeroAddress, [other], 0n])
+      .mockResolvedValueOnce([address, [], 0n])
+      .mockResolvedValueOnce([100n, 12n, 30n]);
+    const client = mockClient({ readContract });
+    expect(await readPersonal(client, account)).toBeNull();
+    expect(await readPersonal(client, account)).toEqual(vault);
+    expect(readContract).toHaveBeenCalledTimes(3);
+    expect(readContract).toHaveBeenLastCalledWith(
+      expect.objectContaining({ address, functionName: "matchBalances" }),
+    );
   });
 
   it("uses available net of pending rewards and protects pending principal", async () => {
     const readContract = vi
       .fn()
+      .mockRejectedValueOnce(new Error("Directory not ready"))
       .mockResolvedValueOnce(true)
       .mockResolvedValueOnce(address)
       .mockResolvedValueOnce([100n, 12n, 30n]);
@@ -81,13 +103,63 @@ describe("Reserva withdrawals", () => {
 });
 
 describe("Vaquinha withdrawals", () => {
+  it("uses the published directory at one block, including empty intermediate pages", async () => {
+    const readContract = vi
+      .fn()
+      .mockResolvedValueOnce([other, [address], 32n])
+      .mockResolvedValueOnce([other, [], 64n])
+      .mockResolvedValueOnce([other, [other], 0n]);
+    const getLogs = vi.fn();
+    const client = mockClient({ getBlockNumber: async () => 70_000_000n, readContract, getLogs });
+    expect(await discoverShared(client, account)).toEqual([address, other]);
+    expect(getLogs).not.toHaveBeenCalled();
+    expect(readContract.mock.calls.map(([call]) => call.args)).toEqual([
+      [account, 0n],
+      [account, 32n],
+      [account, 64n],
+    ]);
+    for (const [call] of readContract.mock.calls) {
+      expect(call).toMatchObject({
+        address: ADDRESSES.diamond,
+        functionName: "reservaAddresses",
+        blockNumber: 70_000_000n,
+      });
+    }
+  });
+
+  it("does not scan events for a wallet with no memberships", async () => {
+    const getLogs = vi.fn();
+    const client = mockClient({
+      getBlockNumber: async () => 70_000_000n,
+      readContract: async () => [address, [], 0n],
+      getLogs,
+    });
+    expect(await discoverShared(client, account)).toEqual([]);
+    expect(getLogs).not.toHaveBeenCalled();
+  });
+
+  it("does not present partial results when the next page fails", async () => {
+    const readContract = vi
+      .fn()
+      .mockResolvedValueOnce([other, [address], 32n])
+      .mockRejectedValueOnce(new Error("offline"));
+    await expect(
+      discoverShared(mockClient({ getBlockNumber: async () => 1n, readContract }), account),
+    ).rejects.toThrow("offline");
+  });
+
   it("scans every block once and keeps current members only", async () => {
     const getLogs = vi
       .fn()
       .mockResolvedValue([{ args: { vault: address } }, { args: { vault: other } }]);
     const multicall = vi.fn().mockResolvedValue([true, false]);
     const latest = 67_625_000n;
-    const client = mockClient({ getBlockNumber: async () => latest, getLogs, multicall });
+    const client = mockClient({
+      getBlockNumber: async () => latest,
+      readContract: vi.fn().mockRejectedValue(new Error("Not published")),
+      getLogs,
+      multicall,
+    });
     expect(await discoverShared(client, account)).toEqual([address]);
     let end = latest;
     for (const [page] of getLogs.mock.calls) {

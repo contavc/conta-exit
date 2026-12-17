@@ -39,6 +39,26 @@ function Retry({ t, retry }: { t: Props["t"]; retry: () => void }) {
   );
 }
 
+export function openWalletHelp() {
+  const answer = document.getElementById("wallet-help");
+  if (answer instanceof HTMLDetailsElement) {
+    answer.open = true;
+    answer.querySelector("summary")?.focus({ preventScroll: true });
+    answer.scrollIntoView({ block: "start" });
+  }
+}
+
+export function WalletHint({ t, shared }: { t: Props["t"]; shared: boolean }) {
+  return (
+    <p className="wallet-hint">
+      {t(shared ? "sharedHint" : "personalHint")}{" "}
+      <a href="#wallet-help" onClick={openWalletHelp}>
+        {t("walletHelp")}
+      </a>
+    </p>
+  );
+}
+
 export function Reserva(props: Props) {
   const { account, client, t } = props;
   const query = useQuery({
@@ -48,7 +68,13 @@ export function Reserva(props: Props) {
   });
   if (query.isError || query.isPaused) return <Retry t={t} retry={query.refetch} />;
   if (query.isPending) return <p role="status">{t("loading")}</p>;
-  if (!query.data) return <p>{t("noSavings")}</p>;
+  if (!query.data)
+    return (
+      <>
+        <p>{t("noSavings")}</p>
+        <WalletHint t={t} shared={false} />
+      </>
+    );
   return <Withdrawal {...props} vault={query.data} />;
 }
 
@@ -58,8 +84,7 @@ function short(address: Address) {
 
 export function Vaquitas(props: Props) {
   const { account, busy, t } = props;
-  const [selected, setSelected] = useState<string>();
-  const [manual, setManual] = useState("");
+  const [selected, setSelected] = useState<Address>();
   const list = useQuery({
     queryKey: ["vaquitas", account],
     // PublicNode accepts address-filtered 50k-block pages. Keep custom RPCs first.
@@ -74,26 +99,25 @@ export function Vaquitas(props: Props) {
     retry: false,
   });
   const addresses = list.data ?? [];
-  const address = selected ?? (addresses.length === 1 ? addresses[0] : "");
+  if (list.isError || list.isPaused) return <Retry t={t} retry={list.refetch} />;
+  if (list.isPending) return <p role="status">{t("searching")}</p>;
+  if (!addresses.length)
+    return (
+      <>
+        <p>{t("notFound")}</p>
+        <WalletHint t={t} shared />
+      </>
+    );
+  const address = addresses.length === 1 ? addresses[0] : addresses.find((a) => a === selected);
   return (
     <>
-      {list.isError || list.isPaused ? (
-        <Retry t={t} retry={list.refetch} />
-      ) : list.isPending ? (
-        <p role="status">{t("searching")}</p>
-      ) : !addresses.length ? (
-        <p>{t("notFound")}</p>
-      ) : null}
-      {addresses.length > 0 && (
+      {addresses.length > 1 && (
         <label>
           {t("chooseVault")}
           <select
             disabled={busy}
-            value={address}
-            onChange={(e) => {
-              setSelected(e.target.value);
-              setManual("");
-            }}
+            value={address ?? ""}
+            onChange={(e) => setSelected(addresses.find((a) => a === e.target.value))}
           >
             <option value="">{t("chooseVault")}</option>
             {addresses.map((a) => (
@@ -101,37 +125,10 @@ export function Vaquitas(props: Props) {
                 {short(a)}
               </option>
             ))}
-            {selected && isAddress(selected) && !addresses.includes(selected) && (
-              <option value={selected}>{short(selected)}</option>
-            )}
           </select>
         </label>
       )}
-      <details>
-        <summary>
-          {t("lookup")} <Icon name="chevron" />
-        </summary>
-        <label>
-          {t("vaultAddress")}
-          <input
-            type="text"
-            autoComplete="off"
-            placeholder="0x…"
-            disabled={busy}
-            value={manual}
-            onChange={(e) => {
-              setManual(e.target.value.trim());
-              setSelected(e.target.value.trim());
-            }}
-          />
-        </label>
-      </details>
-      {address &&
-        (isAddress(address) ? (
-          <SharedVault key={address} {...props} address={address} />
-        ) : (
-          <p role="alert">{t("invalidVault")}</p>
-        ))}
+      {address && <SharedVault key={address} {...props} address={address} />}
     </>
   );
 }
