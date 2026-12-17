@@ -20,7 +20,6 @@ import {
   BRS_PROOF_URL,
   BRS_SOCIAL_URL,
   CONTA_APP_URL,
-  DEFAULT_BASE_RPC,
   DIAMOND_ABI,
   ERC20_ABI,
   GITHUB_REPO_URL,
@@ -65,7 +64,7 @@ export function App() {
 
   const t = (key: DictKey, vars?: Record<string, string>) => translate(locale, key, vars);
 
-  const publicClient = useMemo(() => makeBasePublicClient(DEFAULT_BASE_RPC), []);
+  const publicClient = useMemo(() => makeBasePublicClient(), []);
   const queryClient = useQueryClient();
 
   const { address, isConnected } = useAccount();

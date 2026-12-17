@@ -52,6 +52,7 @@ cBRL (ContaBRL) is an on-chain wrapper on Base over Brazilian real stablecoins b
 
 ```sh
 bun install
+cp .env.example .env.local # optional: set VITE_BASE_RPC_URL to a custom Base RPC
 bun run dev
 ```
 

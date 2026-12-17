@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
 import { App } from "./App";
-import { DEFAULT_BASE_RPC } from "./lib/contracts";
 import { makeWagmiConfig } from "./lib/wagmi";
 import "./index.css";
 
@@ -13,7 +12,7 @@ const queryClient = new QueryClient({
   },
 });
 
-const wagmiConfig = makeWagmiConfig(DEFAULT_BASE_RPC);
+const wagmiConfig = makeWagmiConfig();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

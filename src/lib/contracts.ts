@@ -2,6 +2,11 @@ import { parseAbi, type Address, type Hex } from "viem";
 
 export const BASE_CHAIN_ID = 8453;
 export const DEFAULT_BASE_RPC = "https://mainnet.base.org";
+export const PUBLIC_BASE_RPCS = [
+  DEFAULT_BASE_RPC,
+  "https://base-rpc.publicnode.com",
+  "https://base.drpc.org",
+] as const;
 export const BASESCAN_URL = "https://basescan.org";
 export const CONTA_APP_URL = "https://app.conta.vc";
 export const GITHUB_REPO_URL = "https://github.com/contavc/conta-exit";
