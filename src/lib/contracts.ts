@@ -1,4 +1,4 @@
-import { parseAbi, type Address } from "viem";
+import { parseAbi, type Address, type Hex } from "viem";
 
 export const BASE_CHAIN_ID = 8453;
 export const DEFAULT_BASE_RPC = "https://mainnet.base.org";
@@ -12,15 +12,26 @@ export const ADDRESSES = {
   brla: "0xfCB34c47f850f452C15EA1B84d51231C38A61783" as Address,
   usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" as Address,
 
-  // On-chain DEX venues on Base (zero Conta backend required)
+  // Aero Slipstream (BRS/USDC) on Base
   brsSwapRouter: "0x9Ee35Bf1bd69a03c6F0393582030fCe8Bb93D418" as Address,
   brsUsdcPool: "0xBbe79535ffAd210803fB50C7a5217555AC5461F2" as Address,
   aeroMetaQuoter: "0x1dDfeC5058180C207F55BB77D95AcDd0d8227868" as Address,
 
+  // Uniswap v4 (BRS/USDC) on Base
+  uniswapV4PoolManager: "0x498581fF718922c3f8e6A244956aF099B2652b2b" as Address,
+  uniswapV4Quoter: "0x0d5e0F971ED27FBfF6c2837bf31316121532048D" as Address,
+  universalRouter: "0x6fF5693b99212Da76ad316178A184AB56D299b43" as Address,
+  permit2: "0x000000000022D473030F116dDEE9F6B43aC78BA3" as Address,
+
+  // Aerodrome Slipstream (BRLA/USDC) on Base
   brlaSwapRouter: "0xcbBb8035cAc7D4B3Ca7aBb74cF7BdF900215Ce0D" as Address,
   brlaUsdcPool: "0x1c33Aa5CC206eD3d9E29Fb136796a8815E48Af58" as Address,
   brlaQuoter: "0x3d4C22254F86f64B7eC90ab8F7aeC1FBFD271c6C" as Address,
 } as const;
+
+/** Active BRS/USDC Uniswap v4 pool id admitted on the Conta Diamond (fee 200 pips, tickSpacing 1, hookless). */
+export const BRS_V4_POOL_ID =
+  "0xaacff735010ded8ab83c98222f50b9ad7241890a9d7eba67659bd364f2a018b9" as Hex;
 
 export const TICK_SPACING = {
   brs: 10,
@@ -37,6 +48,7 @@ export const DIAMOND_ABI = parseAbi([
   "function reserveTokenInfo(address token) view returns (bool enabled, bool added, uint8 decimals)",
   "function reserveBalanceOf(address token) view returns (uint256)",
   "function isPaused(bytes32 domain) view returns (bool)",
+  "function reserveV4Pool(address token) view returns (bool set, (address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bytes32 poolId)",
   "function redeem(address reserveToken, uint256 contaIn, uint16 maxFeeBps)",
 ]);
 
@@ -52,6 +64,19 @@ export const ERC20_ABI = parseAbi([
   "function balanceOf(address account) view returns (uint256)",
   "function allowance(address owner, address spender) view returns (uint256)",
   "function approve(address spender, uint256 value) returns (bool)",
+]);
+
+export const PERMIT2_ABI = parseAbi([
+  "function allowance(address owner, address token, address spender) view returns (uint160 amount, uint48 expiration, uint48 nonce)",
+  "function approve(address token, address spender, uint160 amount, uint48 expiration)",
+]);
+
+export const UNIVERSAL_ROUTER_ABI = parseAbi([
+  "function execute(bytes commands, bytes[] inputs, uint256 deadline) payable",
+]);
+
+export const V4_QUOTER_ABI = parseAbi([
+  "function quoteExactInputSingle(((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) poolKey, bool zeroForOne, uint128 exactAmount, bytes hookData) params) view returns (uint256 amountOut, uint256 gasEstimate)",
 ]);
 
 export const AERO_METAQUOTER_ABI = parseAbi([

@@ -13,12 +13,15 @@ import {
   ADDRESSES,
   BASESCAN_URL,
   BASE_CHAIN_ID,
+  BRS_V4_POOL_ID,
   CONTA_APP_URL,
   DEFAULT_BASE_RPC,
   DIAMOND_ABI,
   ERC20_ABI,
+  PERMIT2_ABI,
   SLIPSTREAM_ROUTER_ABI,
   TICK_SPACING,
+  UNIVERSAL_ROUTER_ABI,
   sameAddress,
 } from "./lib/contracts";
 import {
@@ -34,6 +37,7 @@ import {
   quoteReserveToUsdc,
   type ReserveSnapshot,
 } from "./lib/quotes";
+import { buildV4SwapExecuteArgs } from "./lib/uniswap-v4";
 import { makeBasePublicClient } from "./lib/wagmi";
 import { translate, type DictKey, type Locale } from "./lib/i18n";
 
@@ -98,7 +102,13 @@ export function App({
   }, [snapshot, selectedReserve, rawContaIn]);
 
   const usdcQuoteQuery = useQuery({
-    queryKey: ["usdc-quote", rpcUrl, rawContaIn.toString(), snapshot?.selfServeFeeBps ?? 250],
+    queryKey: [
+      "usdc-quote",
+      rpcUrl,
+      rawContaIn.toString(),
+      snapshot?.selfServeFeeBps ?? 250,
+      snapshot?.brsV4Pool?.poolId ?? "no-v4",
+    ],
     enabled: Boolean(tab === "USDC" && snapshot && rawContaIn > 0n),
     queryFn: () => quoteCbrlToUsdc(publicClient, snapshot!, rawContaIn),
     staleTime: 10_000,
@@ -114,36 +124,13 @@ export function App({
     return null;
   }, [tab, snapshot, brsReserve, brlaReserve]);
 
-  const existingReserveRouter = existingReserveForSwap
-    ? sameAddress(existingReserveForSwap.address, ADDRESSES.brs)
-      ? ADDRESSES.brsSwapRouter
-      : ADDRESSES.brlaSwapRouter
-    : null;
-
-  const existingAllowanceQuery = useQuery({
-    queryKey: [
-      "allowance",
-      rpcUrl,
-      address,
-      existingReserveForSwap?.address,
-      existingReserveRouter,
-    ],
-    enabled: Boolean(address && existingReserveForSwap && existingReserveRouter),
-    queryFn: () =>
-      publicClient.readContract({
-        address: existingReserveForSwap!.address,
-        abi: ERC20_ABI,
-        functionName: "allowance",
-        args: [address!, existingReserveRouter!],
-      }),
-  });
-
   const existingSwapQuoteQuery = useQuery({
     queryKey: [
       "existing-reserve-usdc-quote",
       rpcUrl,
       existingReserveForSwap?.address,
       existingReserveForSwap?.userBalanceRaw.toString(),
+      snapshot?.brsV4Pool?.poolId ?? "no-v4",
     ],
     enabled: Boolean(existingReserveForSwap && existingReserveForSwap.userBalanceRaw > 0n),
     queryFn: () =>
@@ -151,13 +138,64 @@ export function App({
         publicClient,
         existingReserveForSwap!.address,
         existingReserveForSwap!.userBalanceRaw,
+        snapshot?.brsV4Pool?.key ?? null,
       ),
   });
+
+  const existingSwapQuote = existingSwapQuoteQuery.data ?? null;
+
+  const existingSpender: Address | null = useMemo(() => {
+    if (!existingReserveForSwap) return null;
+    if (existingSwapQuote?.venue === "uniswap_v4") return ADDRESSES.permit2;
+    return sameAddress(existingReserveForSwap.address, ADDRESSES.brs)
+      ? ADDRESSES.brsSwapRouter
+      : ADDRESSES.brlaSwapRouter;
+  }, [existingReserveForSwap, existingSwapQuote]);
+
+  const existingAllowanceQuery = useQuery({
+    queryKey: ["allowance", rpcUrl, address, existingReserveForSwap?.address, existingSpender],
+    enabled: Boolean(address && existingReserveForSwap && existingSpender),
+    queryFn: () =>
+      publicClient.readContract({
+        address: existingReserveForSwap!.address,
+        abi: ERC20_ABI,
+        functionName: "allowance",
+        args: [address!, existingSpender!],
+      }),
+  });
+
+  const permit2AllowanceQuery = useQuery({
+    queryKey: ["permit2-allowance", rpcUrl, address, existingReserveForSwap?.address],
+    enabled: Boolean(
+      address && existingReserveForSwap && existingSwapQuote?.venue === "uniswap_v4",
+    ),
+    queryFn: () =>
+      publicClient.readContract({
+        address: ADDRESSES.permit2,
+        abi: PERMIT2_ABI,
+        functionName: "allowance",
+        args: [address!, existingReserveForSwap!.address, ADDRESSES.universalRouter],
+      }),
+  });
+
+  const needsErc20Approve =
+    existingReserveForSwap !== null &&
+    (existingAllowanceQuery.data ?? 0n) < existingReserveForSwap.userBalanceRaw;
+
+  const needsPermit2Approve = useMemo(() => {
+    if (!existingReserveForSwap || existingSwapQuote?.venue !== "uniswap_v4") return false;
+    const p2 = permit2AllowanceQuery.data;
+    if (!p2) return true;
+    const nowSec = Math.floor(Date.now() / 1000);
+    return p2[0] < existingReserveForSwap.userBalanceRaw || p2[1] <= nowSec + 60;
+  }, [existingReserveForSwap, existingSwapQuote, permit2AllowanceQuery.data]);
 
   async function refreshAll() {
     await queryClient.invalidateQueries({ queryKey: ["protocol-snapshot"] });
     await queryClient.invalidateQueries({ queryKey: ["allowance"] });
+    await queryClient.invalidateQueries({ queryKey: ["permit2-allowance"] });
     await queryClient.invalidateQueries({ queryKey: ["usdc-quote"] });
+    await queryClient.invalidateQueries({ queryKey: ["existing-reserve-usdc-quote"] });
   }
 
   async function runTx(label: string, send: () => Promise<Hex>) {
@@ -196,13 +234,95 @@ export function App({
 
   async function handleSwapExistingReserveToUsdc(reserve: ReserveSnapshot) {
     if (!address) return;
-    const isBrs = sameAddress(reserve.address, ADDRESSES.brs);
-    const router = isBrs ? ADDRESSES.brsSwapRouter : ADDRESSES.brlaSwapRouter;
-    const tickSpacing = isBrs ? TICK_SPACING.brs : TICK_SPACING.brla;
     const amountIn = reserve.userBalanceRaw;
     if (amountIn <= 0n) return;
 
-    const currentAllowance = existingAllowanceQuery.data ?? 0n;
+    const freshQuote = await quoteReserveToUsdc(
+      publicClient,
+      reserve.address,
+      amountIn,
+      snapshot?.brsV4Pool?.key ?? null,
+    );
+    if (!freshQuote) {
+      setTx({ state: "error", message: t("noQuote") });
+      return;
+    }
+
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200);
+    const minOut = applySlippageBps(freshQuote.amountOut, slippageBps);
+
+    // Best venue is Uniswap v4 (settled via Permit2 -> UniversalRouter)
+    if (freshQuote.venue === "uniswap_v4" && freshQuote.v4Key) {
+      const erc20Allowance = await publicClient.readContract({
+        address: reserve.address,
+        abi: ERC20_ABI,
+        functionName: "allowance",
+        args: [address, ADDRESSES.permit2],
+      });
+      if (erc20Allowance < amountIn) {
+        await runTx(t("step2ApproveAction", { symbol: reserve.symbol }), () =>
+          writeContractAsync({
+            address: reserve.address,
+            abi: ERC20_ABI,
+            functionName: "approve",
+            args: [ADDRESSES.permit2, amountIn],
+            chainId: BASE_CHAIN_ID,
+          }),
+        );
+        return;
+      }
+
+      const [p2Amount, p2Expiration] = await publicClient.readContract({
+        address: ADDRESSES.permit2,
+        abi: PERMIT2_ABI,
+        functionName: "allowance",
+        args: [address, reserve.address, ADDRESSES.universalRouter],
+      });
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (p2Amount < amountIn || p2Expiration <= nowSec + 60) {
+        const expiration = nowSec + 3600;
+        await runTx(t("step2ApprovePermit2Action"), () =>
+          writeContractAsync({
+            address: ADDRESSES.permit2,
+            abi: PERMIT2_ABI,
+            functionName: "approve",
+            args: [reserve.address, ADDRESSES.universalRouter, amountIn, expiration],
+            chainId: BASE_CHAIN_ID,
+          }),
+        );
+        return;
+      }
+
+      const { commands, inputs } = buildV4SwapExecuteArgs({
+        key: freshQuote.v4Key,
+        tokenIn: reserve.address,
+        tokenOut: ADDRESSES.usdc,
+        amountIn,
+        amountOutMinimum: minOut,
+      });
+      await runTx(t("step2SwapAction", { symbol: reserve.symbol }), () =>
+        writeContractAsync({
+          address: ADDRESSES.universalRouter,
+          abi: UNIVERSAL_ROUTER_ABI,
+          functionName: "execute",
+          args: [commands, inputs, deadline],
+          chainId: BASE_CHAIN_ID,
+        }),
+      );
+      return;
+    }
+
+    // Fallback / best venue is Aero Slipstream (BRS) or Aerodrome Slipstream (BRLA)
+    const isBrs = sameAddress(reserve.address, ADDRESSES.brs);
+    const router = isBrs ? ADDRESSES.brsSwapRouter : ADDRESSES.brlaSwapRouter;
+    const tickSpacing = isBrs ? TICK_SPACING.brs : TICK_SPACING.brla;
+
+    const currentAllowance = await publicClient.readContract({
+      address: reserve.address,
+      abi: ERC20_ABI,
+      functionName: "allowance",
+      args: [address, router],
+    });
     if (currentAllowance < amountIn) {
       await runTx(t("step2ApproveAction", { symbol: reserve.symbol }), () =>
         writeContractAsync({
@@ -216,13 +336,6 @@ export function App({
       return;
     }
 
-    const freshQuote = await quoteReserveToUsdc(publicClient, reserve.address, amountIn);
-    if (!freshQuote) {
-      setTx({ state: "error", message: t("noQuote") });
-      return;
-    }
-    const minOut = applySlippageBps(freshQuote.amountOut, slippageBps);
-    const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200);
     await runTx(t("step2SwapAction", { symbol: reserve.symbol }), () =>
       writeContractAsync({
         address: router,
@@ -270,6 +383,14 @@ export function App({
         redeemBreakdown !== null &&
         redeemBreakdown.netReserveOut > 0n &&
         !insufficientReserveLiquidity);
+
+  const step2ButtonLabel = existingReserveForSwap
+    ? needsErc20Approve
+      ? t("step2ApproveAction", { symbol: existingReserveForSwap.symbol })
+      : needsPermit2Approve
+        ? t("step2ApprovePermit2Action")
+        : t("step2SwapAction", { symbol: existingReserveForSwap.symbol })
+    : "";
 
   return (
     <div className="min-h-screen bg-cream px-4 py-8 text-ink sm:px-6">
@@ -572,7 +693,7 @@ export function App({
             </button>
           )}
 
-          {/* Step 2 / Existing reserve direct DEX swap box */}
+          {/* Step 2 / Existing reserve direct DEX swap box (Uniswap v4 or Aero best venue) */}
           {isConnected && tab === "USDC" && existingReserveForSwap ? (
             <div className="flex flex-col gap-2.5 rounded-2xl border border-line bg-cream-2 p-4">
               <div className="flex flex-col gap-0.5">
@@ -588,20 +709,18 @@ export function App({
                       4,
                     ),
                   })}
-                  {existingSwapQuoteQuery.data
-                    ? ` ≈ ${formatTokenAmount(existingSwapQuoteQuery.data.amountOut, 6, 4)} USDC`
+                  {existingSwapQuote
+                    ? ` ≈ ${formatTokenAmount(existingSwapQuote.amountOut, 6, 4)} USDC (${existingSwapQuote.venueLabel})`
                     : ""}
                 </span>
               </div>
               <button
                 type="button"
-                disabled={busy || wrongNetwork}
+                disabled={busy || wrongNetwork || !existingSwapQuote}
                 onClick={() => void handleSwapExistingReserveToUsdc(existingReserveForSwap)}
                 className="min-h-[44px] rounded-xl bg-ink px-4 text-xs font-semibold text-surface transition-colors hover:bg-ink-2 disabled:opacity-50"
               >
-                {(existingAllowanceQuery.data ?? 0n) < existingReserveForSwap.userBalanceRaw
-                  ? t("step2ApproveAction", { symbol: existingReserveForSwap.symbol })
-                  : t("step2SwapAction", { symbol: existingReserveForSwap.symbol })}
+                {step2ButtonLabel}
               </button>
             </div>
           ) : null}
@@ -688,6 +807,19 @@ export function App({
             <AddressLink label="BRS" address={ADDRESSES.brs} />
             <AddressLink label="BRLA" address={ADDRESSES.brla} />
             <AddressLink label="USDC" address={ADDRESSES.usdc} />
+            <AddressLink label="Uni v4 PoolManager" address={ADDRESSES.uniswapV4PoolManager} />
+            <AddressLink label="Uni UniversalRouter" address={ADDRESSES.universalRouter} />
+            <AddressLink label="Aero BRS/USDC Pool" address={ADDRESSES.brsUsdcPool} />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-3">Uni v4 BRS Pool ID</span>
+              <span
+                className="font-mono text-ink-2"
+                title={snapshot?.brsV4Pool?.poolId ?? BRS_V4_POOL_ID}
+              >
+                {(snapshot?.brsV4Pool?.poolId ?? BRS_V4_POOL_ID).slice(0, 8)}…
+                {(snapshot?.brsV4Pool?.poolId ?? BRS_V4_POOL_ID).slice(-6)}
+              </span>
+            </div>
           </div>
         </section>
 

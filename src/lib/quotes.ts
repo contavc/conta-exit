@@ -1,4 +1,4 @@
-import { type Address } from "viem";
+import { type Address, type Hex } from "viem";
 import type { makeBasePublicClient } from "./wagmi";
 import {
   ADDRESSES,
@@ -9,11 +9,14 @@ import {
   PAUSE_DOMAIN_STABLECOIN,
   SLIPSTREAM_QUOTER_ABI,
   TICK_SPACING,
+  V4_QUOTER_ABI,
   sameAddress,
 } from "./contracts";
 import { calculateRedeemBreakdown, reserveScale } from "./math";
+import { tradesOnV4Pool, type PoolKey } from "./uniswap-v4";
 
 export type BasePublicClient = ReturnType<typeof makeBasePublicClient>;
+export type DexVenue = "uniswap_v4" | "aero" | "aerodrome_brla";
 
 export interface ReserveSnapshot {
   address: Address;
@@ -25,11 +28,17 @@ export interface ReserveSnapshot {
   userBalanceRaw: bigint;
 }
 
+export interface AdmittedV4Pool {
+  key: PoolKey;
+  poolId: Hex;
+}
+
 export interface ProtocolSnapshot {
   cbrlAddress: Address;
   selfServeFeeBps: number;
   stablecoinPaused: boolean;
   reserves: ReserveSnapshot[];
+  brsV4Pool: AdmittedV4Pool | null;
   userCbrlBalance: bigint;
   userUsdcBalance: bigint;
   userEthBalance: bigint;
@@ -37,45 +46,66 @@ export interface ProtocolSnapshot {
   redeemLiveOnChain: boolean | null;
 }
 
+export interface DexQuote {
+  venue: DexVenue;
+  amountOut: bigint;
+  venueLabel: string;
+  v4Key: PoolKey | null;
+}
+
 export interface UsdcQuoteResult {
   reserve: ReserveSnapshot;
   contaIn: bigint;
   /** Expected reserve token received in Step 1 (`Diamond.redeem`, net of 2.5% fee). */
   step1ReserveOut: bigint;
-  /** Estimated USDC received in Step 2 (direct Base DEX swap). */
+  /** Estimated USDC received in Step 2 (best on-chain Base DEX venue). */
   netUsdcOut: bigint;
-  swapRouter: Address;
-  tickSpacing: number;
+  venue: DexVenue;
   venueLabel: string;
+  v4Key: PoolKey | null;
 }
 
 export async function fetchProtocolSnapshot(
   client: BasePublicClient,
   account?: Address,
 ): Promise<ProtocolSnapshot> {
-  const [cbrlAddress, selfServeFeeBps, stablecoinPaused, reserveAddresses] = await Promise.all([
-    client.readContract({
-      address: ADDRESSES.diamond,
-      abi: DIAMOND_ABI,
-      functionName: "contaBRL",
-    }),
-    client.readContract({
-      address: ADDRESSES.diamond,
-      abi: DIAMOND_ABI,
-      functionName: "selfServeFeeBps",
-    }),
-    client.readContract({
-      address: ADDRESSES.diamond,
-      abi: DIAMOND_ABI,
-      functionName: "isPaused",
-      args: [PAUSE_DOMAIN_STABLECOIN],
-    }),
-    client.readContract({
-      address: ADDRESSES.diamond,
-      abi: DIAMOND_ABI,
-      functionName: "reserveTokens",
-    }),
-  ]);
+  const [cbrlAddress, selfServeFeeBps, stablecoinPaused, reserveAddresses, v4Raw] =
+    await Promise.all([
+      client.readContract({
+        address: ADDRESSES.diamond,
+        abi: DIAMOND_ABI,
+        functionName: "contaBRL",
+      }),
+      client.readContract({
+        address: ADDRESSES.diamond,
+        abi: DIAMOND_ABI,
+        functionName: "selfServeFeeBps",
+      }),
+      client.readContract({
+        address: ADDRESSES.diamond,
+        abi: DIAMOND_ABI,
+        functionName: "isPaused",
+        args: [PAUSE_DOMAIN_STABLECOIN],
+      }),
+      client.readContract({
+        address: ADDRESSES.diamond,
+        abi: DIAMOND_ABI,
+        functionName: "reserveTokens",
+      }),
+      client
+        .readContract({
+          address: ADDRESSES.diamond,
+          abi: DIAMOND_ABI,
+          functionName: "reserveV4Pool",
+          args: [ADDRESSES.brs],
+        })
+        .catch(() => null),
+    ]);
+
+  const brsV4Pool: AdmittedV4Pool | null =
+    v4Raw && v4Raw[0] && tradesOnV4Pool(v4Raw[1], ADDRESSES.brs, ADDRESSES.usdc)
+      ? { key: v4Raw[1], poolId: v4Raw[2] }
+      : null;
 
   const reserves = await Promise.all(
     reserveAddresses.map(async (token): Promise<ReserveSnapshot> => {
@@ -194,6 +224,7 @@ export async function fetchProtocolSnapshot(
     selfServeFeeBps: Number(selfServeFeeBps),
     stablecoinPaused,
     reserves,
+    brsV4Pool,
     userCbrlBalance,
     userUsdcBalance,
     userEthBalance,
@@ -204,16 +235,19 @@ export async function fetchProtocolSnapshot(
 
 /**
  * Quotes how much USDC an amount of BRS or BRLA yields on Base DEX pools.
+ * For BRS, compares BOTH Aero Slipstream and the Diamond-admitted Uniswap v4 pool
+ * and returns whichever venue yields strictly more USDC.
  */
 export async function quoteReserveToUsdc(
   client: BasePublicClient,
   reserveAddress: Address,
   amountIn: bigint,
-): Promise<{ amountOut: bigint; venueLabel: string } | null> {
+  brsV4Key: PoolKey | null = null,
+): Promise<DexQuote | null> {
   if (amountIn <= 0n) return null;
 
   if (sameAddress(reserveAddress, ADDRESSES.brs)) {
-    const aeroOut = await client
+    const aeroPromise = client
       .readContract({
         address: ADDRESSES.aeroMetaQuoter,
         abi: AERO_METAQUOTER_ABI,
@@ -223,9 +257,44 @@ export async function quoteReserveToUsdc(
       .then((res) => res[0])
       .catch(() => 0n);
 
-    return aeroOut > 0n
-      ? { amountOut: aeroOut, venueLabel: "Aero Slipstream (BRS/USDC)" }
-      : null;
+    const v4Promise =
+      brsV4Key && amountIn < 2n ** 128n && tradesOnV4Pool(brsV4Key, ADDRESSES.brs, ADDRESSES.usdc)
+        ? client
+            .readContract({
+              address: ADDRESSES.uniswapV4Quoter,
+              abi: V4_QUOTER_ABI,
+              functionName: "quoteExactInputSingle",
+              args: [
+                {
+                  poolKey: brsV4Key,
+                  zeroForOne: sameAddress(ADDRESSES.brs, brsV4Key.currency0),
+                  exactAmount: amountIn,
+                  hookData: "0x",
+                },
+              ],
+            })
+            .then((res) => res[0])
+            .catch(() => 0n)
+        : Promise.resolve(0n);
+
+    const [aeroOut, v4Out] = await Promise.all([aeroPromise, v4Promise]);
+    if (v4Out > aeroOut && v4Out > 0n && brsV4Key) {
+      return {
+        venue: "uniswap_v4",
+        amountOut: v4Out,
+        venueLabel: `Uniswap v4 (BRS/USDC · ${(brsV4Key.fee / 10_000).toFixed(2)}%)`,
+        v4Key: brsV4Key,
+      };
+    }
+    if (aeroOut > 0n) {
+      return {
+        venue: "aero",
+        amountOut: aeroOut,
+        venueLabel: "Aero Slipstream (BRS/USDC)",
+        v4Key: null,
+      };
+    }
+    return null;
   }
 
   if (sameAddress(reserveAddress, ADDRESSES.brla)) {
@@ -246,7 +315,14 @@ export async function quoteReserveToUsdc(
       })
       .then((res) => res[0])
       .catch(() => 0n);
-    return out > 0n ? { amountOut: out, venueLabel: "Aerodrome Slipstream (BRLA/USDC)" } : null;
+    return out > 0n
+      ? {
+          venue: "aerodrome_brla",
+          amountOut: out,
+          venueLabel: "Aerodrome Slipstream (BRLA/USDC)",
+          v4Key: null,
+        }
+      : null;
   }
 
   return null;
@@ -254,7 +330,7 @@ export async function quoteReserveToUsdc(
 
 /**
  * Computes the best permissionless cBRL -> USDC quote across enabled reserves
- * (`Diamond.redeem` -> Base DEX swap, no KYC required for any wallet).
+ * and all Base DEX venues (Uniswap v4 + Aero Slipstream for BRS, Aerodrome for BRLA).
  */
 export async function quoteCbrlToUsdc(
   client: BasePublicClient,
@@ -272,29 +348,27 @@ export async function quoteCbrlToUsdc(
 
   const candidates = await Promise.all(
     eligible.map(async (reserve): Promise<UsdcQuoteResult | null> => {
-      const swapRouter = sameAddress(reserve.address, ADDRESSES.brs)
-        ? ADDRESSES.brsSwapRouter
-        : ADDRESSES.brlaSwapRouter;
-      const tickSpacing = sameAddress(reserve.address, ADDRESSES.brs)
-        ? TICK_SPACING.brs
-        : TICK_SPACING.brla;
-
       const breakdown = calculateRedeemBreakdown(
         rawContaIn,
         reserve.decimals,
         snapshot.selfServeFeeBps,
       );
       if (breakdown.contaIn === 0n || breakdown.netReserveOut === 0n) return null;
-      const dex = await quoteReserveToUsdc(client, reserve.address, breakdown.netReserveOut);
+      const dex = await quoteReserveToUsdc(
+        client,
+        reserve.address,
+        breakdown.netReserveOut,
+        snapshot.brsV4Pool?.key ?? null,
+      );
       if (!dex) return null;
       return {
         reserve,
         contaIn: breakdown.contaIn,
         step1ReserveOut: breakdown.netReserveOut,
         netUsdcOut: dex.amountOut,
-        swapRouter,
-        tickSpacing,
+        venue: dex.venue,
         venueLabel: dex.venueLabel,
+        v4Key: dex.v4Key,
       };
     }),
   );

@@ -1,6 +1,6 @@
 # Conta Exit
 
-Open-source, 100% static client-side web interface to convert **ContaBRL (cBRL)** into its Base backing reserves (**BRS**, **BRLA**) or swap directly to **USDC** — **no KYC required** and **zero dependency on Conta servers or APIs**.
+Open-source, 100% static client-side web interface to convert **ContaBRL (cBRL)** into its Base backing reserves (**BRS**, **BRLA**) or swap directly to **USDC** — with **zero dependency on Conta servers or APIs**.
 
 Every read and transaction goes straight from your browser to a Base RPC endpoint and the verified on-chain contracts.
 
@@ -9,11 +9,11 @@ Every read and transaction goes straight from your browser to a Base RPC endpoin
 - **cBRL → any other crypto (BRS, BRLA, USDC)**: **2.5% protocol fee** enforced on-chain (`selfServeFeeBps`).
 - **Pix from the Conta app**: **0% fee** — if you want Brazilian reais directly to a bank account, you can always send a Pix from [app.conta.vc](https://app.conta.vc) with zero fee (`10 cBRL → 10 BRL`).
 
-## What you can do (no KYC required)
+## What you can do
 
 1. **Redeem cBRL → BRS**: calls `Diamond.redeem(BRS, contaIn, selfServeFeeBps)` directly on Base.
 2. **Redeem cBRL → BRLA**: calls `Diamond.redeem(BRLA, contaIn, selfServeFeeBps)` directly on Base.
-3. **Swap cBRL → USDC**: permissionless 2-step flow directly on Base (`Diamond.redeem` into BRS/BRLA → direct on-chain swap on Aero / Aerodrome Slipstream into USDC).
+3. **Swap cBRL → USDC**: compares live on-chain quotes across **Uniswap v4** (BRS/USDC), **Aero Slipstream** (BRS/USDC), and **Aerodrome Slipstream** (BRLA/USDC), then routes through whichever reserve and DEX venue returns more USDC (`Diamond.redeem` → direct swap via Uniswap Universal Router / Permit2 or Slipstream SwapRouter).
 
 ## Using with an exported Conta private key
 
@@ -24,14 +24,21 @@ Every read and transaction goes straight from your browser to a Base RPC endpoin
 
 ## Verified Base Mainnet Contracts (Chain ID 8453)
 
-| Contract | Address |
+| Contract | Address / ID |
 | --- | --- |
 | Conta Diamond | `0xe9bC7BF4ed3D8a4Fc7644B700D25f42021a1a1D9` |
 | ContaBRL (cBRL) | `0x37422aE25c0f54442381eEA8406812cbe1Ab8A62` |
 | BRS Reserve | `0x0000006238e3C7797Ae71827da303560bae1B125` |
 | BRLA Reserve | `0xfCB34c47f850f452C15EA1B84d51231C38A61783` |
 | USDC (Base) | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` |
+| Uniswap v4 PoolManager | `0x498581fF718922c3f8e6A244956aF099B2652b2b` |
+| Uniswap v4 BRS/USDC Pool ID (`fee: 200`, `tickSpacing: 1`, hookless) | `0xaacff735010ded8ab83c98222f50b9ad7241890a9d7eba67659bd364f2a018b9` |
+| Uniswap v4 Quoter | `0x0d5e0F971ED27FBfF6c2837bf31316121532048D` |
+| Uniswap Universal Router | `0x6fF5693b99212Da76ad316178A184AB56D299b43` |
+| Permit2 | `0x000000000022D473030F116dDEE9F6B43aC78BA3` |
+| Aero Slipstream BRS/USDC Pool (`tickSpacing: 10`) | `0xBbe79535ffAd210803fB50C7a5217555AC5461F2` |
 | Aero Slipstream SwapRouter (BRS/USDC) | `0x9Ee35Bf1bd69a03c6F0393582030fCe8Bb93D418` |
+| Aerodrome Slipstream BRLA/USDC Pool (`tickSpacing: 10`) | `0x1c33Aa5CC206eD3d9E29Fb136796a8815E48Af58` |
 | Aerodrome Slipstream SwapRouter (BRLA/USDC) | `0xcbBb8035cAc7D4B3Ca7aBb74cF7BdF900215Ce0D` |
 
 ## Run locally
