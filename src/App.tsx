@@ -566,6 +566,28 @@ export function App() {
               </div>
             </fieldset>
 
+            {tab === "BRLA" && (
+              <div className="liquidity-note warning" role="note">
+                <p>{t("brlaLowLiquidityWarning")}</p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setTab("BRS");
+                    setTx({ state: "idle" });
+                  }}
+                >
+                  {t("switchToBrs")}
+                </button>
+              </div>
+            )}
+
+            {tab === "BRS" && (
+              <div className="liquidity-note recommended" role="note">
+                <p>{t("brsRecommendedNote")}</p>
+              </div>
+            )}
+
             <div className="quote">
               <div className="row">
                 <span>{t("protocolFee")}</span>

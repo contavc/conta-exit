@@ -321,6 +321,36 @@ legend {
   color: var(--deep);
   background: #e4eeeb;
 }
+.liquidity-note {
+  margin-top: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.liquidity-note.warning {
+  background: #f6e9d3;
+  border: 1px solid rgba(188, 122, 47, 0.32);
+  color: #6f4c1f;
+}
+.liquidity-note.warning button {
+  color: var(--deep);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.liquidity-note.recommended {
+  background: #eef2ec;
+  border: 1px solid rgba(87, 112, 91, 0.22);
+  color: var(--text);
+}
 .quote {
   border-top: 1px solid var(--line);
   margin-top: 24px;

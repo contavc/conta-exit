@@ -23,6 +23,11 @@ export const DICT = {
     pausedBanner: "El contrato ha pausado las conversiones de cBRL.",
     upgradePendingBanner: "La conversión aún no está activa en Base.",
     outputLabel: "Recibir en",
+    brlaLowLiquidityWarning:
+      "BRLA tiene poca liquidez on-chain en Base. Recomendamos convertir a BRS.",
+    switchToBrs: "Cambiar a BRS",
+    brsRecommendedNote:
+      "Recomendado: BRS tiene mayor liquidez on-chain en Base (BRLA tiene poca liquidez).",
     amountLabel: "Monto a convertir",
     balanceLabel: "Saldo",
     max: "Máx.",
@@ -91,6 +96,11 @@ export const DICT = {
     pausedBanner: "O contrato pausou as conversões de cBRL.",
     upgradePendingBanner: "A conversão ainda não está ativa na Base.",
     outputLabel: "Receber em",
+    brlaLowLiquidityWarning:
+      "BRLA tem pouca liquidez on-chain na Base. Recomendamos converter para BRS.",
+    switchToBrs: "Trocar para BRS",
+    brsRecommendedNote:
+      "Recomendado: BRS tem maior liquidez on-chain na Base (BRLA tem pouca liquidez).",
     amountLabel: "Valor a converter",
     balanceLabel: "Saldo",
     max: "Máx.",
@@ -159,6 +169,11 @@ export const DICT = {
     pausedBanner: "The contract has paused cBRL conversions.",
     upgradePendingBanner: "Conversion is not yet active on Base.",
     outputLabel: "Receive in",
+    brlaLowLiquidityWarning:
+      "BRLA has low on-chain liquidity on Base. We recommend converting to BRS instead.",
+    switchToBrs: "Switch to BRS",
+    brsRecommendedNote:
+      "Recommended: BRS has deeper on-chain liquidity on Base (BRLA has low liquidity).",
     amountLabel: "Amount to convert",
     balanceLabel: "Balance",
     max: "Max",
