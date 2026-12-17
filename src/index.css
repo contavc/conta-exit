@@ -457,16 +457,12 @@ h3 {
 .reserves h2 {
   color: var(--ink);
 }
-.intro p a,
-.breakdown .row a,
-.faq p a {
+.intro p a {
   text-decoration: underline;
   text-decoration-color: rgba(36, 90, 102, 0.35);
   text-underline-offset: 3px;
 }
-.intro p a:hover,
-.breakdown .row a:hover,
-.faq p a:hover {
+.intro p a:hover {
   text-decoration-color: currentColor;
 }
 .reserves > .row a {

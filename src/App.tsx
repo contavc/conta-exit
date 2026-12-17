@@ -418,14 +418,12 @@ export function App() {
       symbol: "BRS",
       reserve: brsReserve,
       href: BRS_PROOF_URL,
-      socialHref: BRS_SOCIAL_URL,
       source: "Fact Finance · Nora",
     },
     {
       symbol: "BRLA",
       reserve: brlaReserve,
       href: BRLA_PROOF_URL,
-      socialHref: BRLA_SOCIAL_URL,
       source: "Avenia · BRLA",
     },
   ];
@@ -761,11 +759,9 @@ export function App() {
               )}
             </div>
             <div className="row">
-              {reserveRows.map(({ symbol, reserve, socialHref }) => (
+              {reserveRows.map(({ symbol, reserve }) => (
                 <div key={symbol}>
-                  <a href={socialHref} target="_blank" rel="noreferrer">
-                    {symbol}
-                  </a>{" "}
+                  <span>{symbol}</span>{" "}
                   <strong>
                     {reserve ? amount(reserve.diamondBalanceRaw, reserve.decimals) : "—"}
                   </strong>
@@ -800,7 +796,7 @@ export function App() {
                 <span>{t(qKey)}</span>
                 <Icon name="chevron" />
               </summary>
-              <p>{linkReserveSymbols(t(aKey))}</p>
+              <p>{t(aKey)}</p>
             </details>
           ))}
         </div>
