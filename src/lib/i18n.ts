@@ -26,8 +26,6 @@ export const DICT = {
     brlaLowLiquidityWarning:
       "BRLA tiene poca liquidez on-chain en Base. Recomendamos convertir a BRS.",
     switchToBrs: "Cambiar a BRS",
-    brsRecommendedNote:
-      "Recomendado: BRS tiene mayor liquidez on-chain en Base (BRLA tiene poca liquidez).",
     amountLabel: "Monto a convertir",
     balanceLabel: "Saldo",
     max: "Máx.",
@@ -99,8 +97,6 @@ export const DICT = {
     brlaLowLiquidityWarning:
       "BRLA tem pouca liquidez on-chain na Base. Recomendamos converter para BRS.",
     switchToBrs: "Trocar para BRS",
-    brsRecommendedNote:
-      "Recomendado: BRS tem maior liquidez on-chain na Base (BRLA tem pouca liquidez).",
     amountLabel: "Valor a converter",
     balanceLabel: "Saldo",
     max: "Máx.",
@@ -172,8 +168,6 @@ export const DICT = {
     brlaLowLiquidityWarning:
       "BRLA has low on-chain liquidity on Base. We recommend converting to BRS instead.",
     switchToBrs: "Switch to BRS",
-    brsRecommendedNote:
-      "Recommended: BRS has deeper on-chain liquidity on Base (BRLA has low liquidity).",
     amountLabel: "Amount to convert",
     balanceLabel: "Balance",
     max: "Max",

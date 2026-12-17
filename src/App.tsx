@@ -582,12 +582,6 @@ export function App() {
               </div>
             )}
 
-            {tab === "BRS" && (
-              <div className="liquidity-note recommended" role="note">
-                <p>{t("brsRecommendedNote")}</p>
-              </div>
-            )}
-
             <div className="quote">
               <div className="row">
                 <span>{t("protocolFee")}</span>
