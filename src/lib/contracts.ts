@@ -52,6 +52,7 @@ export const DIAMOND_ABI = parseAbi([
   "function reserveTokenInfo(address token) view returns (bool enabled, bool added, uint8 decimals)",
   "function reserveBalanceOf(address token) view returns (uint256)",
   "function isPaused(bytes32 domain) view returns (bool)",
+  "function totalLinkEscrow() view returns (uint256)",
   "function reserveV4Pool(address token) view returns (bool set, (address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bytes32 poolId)",
   "function redeem(address reserveToken, uint256 contaIn, uint16 maxFeeBps)",
 ]);

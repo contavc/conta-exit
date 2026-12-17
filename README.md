@@ -6,7 +6,7 @@ Every read and transaction goes straight from your browser to a Base RPC endpoin
 
 ## Proof of Reserves
 
-cBRL (ContaBRL) is backed 1:1 on-chain by Brazilian real stablecoins held in the Conta Diamond contract on Base:
+cBRL (ContaBRL) is an on-chain wrapper on Base over Brazilian real stablecoins backed 1:1 by BRL (**BRS** and **BRLA**), held 1:1 in the Conta Diamond contract:
 
 - **BRS Proof of Reserves (Fact Finance / Nora)**: https://fact.finance/en/reserves/nora/?frame=true
 - **BRLA Transparency & Proof of Reserves (BRLA Digital)**: https://brladigital.notion.site/BRLA-Transparency-Page-238ba143aa2f4338902ee91ebe50298a

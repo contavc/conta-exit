@@ -1,3 +1,5 @@
+import { ContaMark, Icon, TokenMark } from "./components/Marks";
+
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -29,7 +31,6 @@ import {
 import {
   applySlippageBps,
   calculateRedeemBreakdown,
-  formatBps,
   formatTokenAmount,
   parseAmountInput,
 } from "./lib/math";
@@ -67,7 +68,7 @@ export function App() {
 
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
-  const { connect, connectors, isPending: connecting } = useConnect();
+  const { connect, connectors, isPending: connecting, isError: connectFailed } = useConnect();
   const { disconnect } = useDisconnect();
   const { switchChain, isPending: switching } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
@@ -380,476 +381,392 @@ export function App() {
         : t("step2SwapAction", { symbol: existingReserveForSwap.symbol })
     : "";
 
-  const backingPct = useMemo(() => {
-    if (!snapshot || snapshot.cbrlTotalSupply === 0n) return null;
-    const ratio = (Number(snapshot.totalBackingCbrl) / Number(snapshot.cbrlTotalSupply)) * 100;
-    return ratio.toFixed(1);
-  }, [snapshot]);
+  const intlLocale = { es: "es-CL", pt: "pt-BR", en: "en-US" }[locale];
+  const decimal = (num: number) => num.toLocaleString(intlLocale, { maximumFractionDigits: 2 });
+  const amount = (value: bigint, decimals: number, digits = 2) => {
+    const formatted = formatTokenAmount(value, decimals, digits);
+    const localized =
+      locale === "en" ? formatted : formatted.replace(/[.,]/g, (c) => (c === "." ? "," : "."));
+    return value > 0n && formatted === "0"
+      ? "< " + (1 / 10 ** digits).toLocaleString(intlLocale, { maximumFractionDigits: digits })
+      : localized;
+  };
 
-  const brsSharePct = useMemo(() => {
-    if (!snapshot || !brsReserve || snapshot.totalBackingCbrl === 0n) return 0;
-    return Math.round((Number(brsReserve.diamondBalanceCbrl) / Number(snapshot.totalBackingCbrl)) * 100);
-  }, [snapshot, brsReserve]);
+  const zero = locale === "en" ? "0.00" : "0,00";
+  const estimate =
+    rawContaIn === 0n
+      ? zero
+      : tab === "USDC"
+        ? usdcQuote
+          ? amount(usdcQuote.netUsdcOut, 6, 4)
+          : null
+        : redeemBreakdown && selectedReserve
+          ? amount(redeemBreakdown.netReserveOut, selectedReserve.decimals, 4)
+          : null;
+  const backingPct =
+    snapshot && snapshot.totalLiabilitiesCbrl > 0n
+      ? Number((snapshot.totalBackingCbrl * 10_000n) / snapshot.totalLiabilitiesCbrl) / 100
+      : null;
+  const brsShare =
+    snapshot && brsReserve && snapshot.totalBackingCbrl > 0n
+      ? Number(brsReserve.diamondBalanceCbrl) / Number(snapshot.totalBackingCbrl)
+      : null;
+  const reserveRows = [
+    { symbol: "BRS", reserve: brsReserve, href: BRS_PROOF_URL, source: "Fact Finance · Nora" },
+    { symbol: "BRLA", reserve: brlaReserve, href: BRLA_PROOF_URL, source: "BRLA Digital" },
+  ];
 
   return (
-    <div className="min-h-screen bg-cream px-4 py-8 text-ink sm:px-6 sm:py-12">
-      <div className="mx-auto flex max-w-lg flex-col gap-6">
-        {/* Clean minimal header */}
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-ink">{t("title")}</h1>
-            <p className="mt-0.5 text-xs text-ink-3">{t("subtitle")}</p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <a
-              href={GITHUB_REPO_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-ink-2 transition-colors hover:bg-cream-2 hover:text-ink"
+    <div className="shell" lang={locale}>
+      <header className="masthead">
+        <div className="brand" aria-label="Conta Exit">
+          <ContaMark />
+          conta <em>Exit</em>
+        </div>
+        <nav aria-label={t("language")}>
+          {(["es", "pt", "en"] as const).map((loc) => (
+            <button
+              key={loc}
+              type="button"
+              lang={loc}
+              aria-pressed={locale === loc}
+              onClick={() => {
+                setLocale(loc);
+                document.documentElement.lang = loc;
+              }}
             >
-              <GitHubIcon />
-              <span>{t("githubButton")}</span>
-            </a>
+              {loc.toUpperCase()}
+            </button>
+          ))}
+        </nav>
+        <a
+          className="github"
+          href={GITHUB_REPO_URL}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="GitHub"
+        >
+          <GitHubIcon />
+          <span>GitHub</span>
+          <Icon name="external" />
+        </a>
+      </header>
 
-            <div className="flex rounded-lg border border-line bg-surface p-0.5 text-[11px] font-semibold">
-              {(["es", "pt", "en"] as const).map((loc) => (
-                <button
-                  key={loc}
-                  type="button"
-                  onClick={() => setLocale(loc)}
-                  className={`rounded-md px-2 py-1 uppercase transition-colors ${
-                    locale === loc ? "bg-petrol text-surface" : "text-ink-3 hover:text-ink"
-                  }`}
-                >
-                  {loc}
-                </button>
-              ))}
-            </div>
+      <main>
+        <div className="intro">
+          <img
+            className="illustration"
+            src={new URL("./components/Bay.svg", import.meta.url).href}
+            alt=""
+            width="520"
+            height="206"
+          />
+          <h1>
+            {t("title")} <em>cBRL</em>
+          </h1>
+          <p>{t("aboutBody")}</p>
+          <p>{t("independence")}</p>
+          <details>
+            <summary>
+              <Icon name="key" />
+              {t("keyHelp")}
+              <Icon name="chevron" />
+            </summary>
+            <p>{t("keyInstructions")}</p>
+          </details>
+        </div>
 
-            {isConnected && address ? (
-              wrongNetwork ? (
+        <section className="converter" aria-labelledby="converter-title">
+          <div className="panel">
+            <div className="row">
+              <h2 id="converter-title">{t("converter")}</h2>
+              {isConnected && address ? (
                 <button
-                  type="button"
-                  disabled={switching}
-                  onClick={() => switchChain({ chainId: BASE_CHAIN_ID })}
-                  className="min-h-[34px] rounded-lg bg-amber-bg px-3 text-xs font-semibold text-amber-ink"
-                >
-                  {t("switchToBase")}
-                </button>
-              ) : (
-                <button
-                  type="button"
+                  className="account"
+                  disabled={busy}
                   onClick={() => disconnect()}
-                  className="min-h-[34px] rounded-lg border border-line bg-surface px-2.5 font-mono text-xs text-ink hover:bg-cream-2"
                   title={t("disconnect")}
                 >
-                  {address.slice(0, 6)}…{address.slice(-4)}
+                  {address.slice(0, 6)}…{address.slice(-4)} · {t("disconnect")}
                 </button>
-              )
-            ) : (
-              <button
-                type="button"
-                disabled={connecting || connectors.length === 0}
-                onClick={() => connect({ connector: connectors[0] })}
-                className="min-h-[34px] rounded-lg bg-petrol px-3 text-xs font-semibold text-surface transition-colors hover:bg-petrol-ink disabled:opacity-60"
-              >
-                {t("connectWallet")}
-              </button>
-            )}
-          </div>
-        </header>
-
-        {/* Conditional alerts only when active */}
-        {wrongNetwork ? (
-          <div className="rounded-xl bg-amber-bg px-4 py-2.5 text-xs font-medium text-amber-ink">
-            {t("wrongNetwork")}
-          </div>
-        ) : null}
-        {isConnected && snapshot && snapshot.userEthBalance === 0n ? (
-          <div className="rounded-xl bg-amber-bg px-4 py-2.5 text-xs font-medium text-amber-ink">
-            {t("noEthGas")}
-          </div>
-        ) : null}
-        {isConnected && snapshot?.userFrozen ? (
-          <div className="rounded-xl bg-danger-bg px-4 py-2.5 text-xs font-medium text-danger-ink">
-            {t("frozenBanner")}
-          </div>
-        ) : null}
-        {snapshot?.stablecoinPaused ? (
-          <div className="rounded-xl bg-danger-bg px-4 py-2.5 text-xs font-medium text-danger-ink">
-            {t("pausedBanner")}
-          </div>
-        ) : null}
-        {snapshot?.redeemLiveOnChain === false ? (
-          <div className="rounded-xl bg-amber-bg px-4 py-2.5 text-xs text-amber-ink">
-            {t("upgradePendingBanner")}
-          </div>
-        ) : null}
-
-        {/* Converter card */}
-        <section className="flex flex-col gap-4 rounded-3xl border border-line bg-surface p-5 sm:p-6">
-          <div className="grid grid-cols-3 gap-2">
-            {(["BRS", "BRLA", "USDC"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => {
-                  setTab(item);
-                  setTx({ state: "idle" });
-                }}
-                className={`min-h-[42px] rounded-xl border text-sm font-semibold transition-colors ${
-                  tab === item
-                    ? "border-petrol bg-petrol text-surface"
-                    : "border-line bg-cream text-ink hover:bg-cream-2"
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between text-xs text-ink-3">
-              <label htmlFor="cbrl-amount">{t("amountLabel")}</label>
-              <span>
-                {t("balanceLabel")}:{" "}
-                <strong className="font-mono text-ink">
-                  {snapshot ? formatTokenAmount(snapshot.userCbrlBalance, 18, 2) : "—"} cBRL
-                </strong>
-              </span>
+              ) : (
+                <span className="network">Base</span>
+              )}
+            </div>
+            <div className="status" role="status">
+              {wrongNetwork && <p>{t("wrongNetwork")}</p>}
+              {isConnected && snapshot?.userEthBalance === 0n && <p>{t("noEthGas")}</p>}
+              {isConnected && snapshot?.userFrozen && <p>{t("frozenBanner")}</p>}
+              {snapshot?.stablecoinPaused && <p>{t("pausedBanner")}</p>}
+              {snapshot?.redeemLiveOnChain === false && <p>{t("upgradePendingBanner")}</p>}
             </div>
 
-            <div className="flex items-center gap-2 rounded-2xl border border-line bg-cream px-4 py-3">
+            <div className="row input-label">
+              <label htmlFor="cbrl-amount">{t("amountLabel")}</label>
+              {isConnected && (
+                <span className="balance">
+                  {t("balanceLabel")} {snapshot ? amount(snapshot.userCbrlBalance, 18) : "—"} cBRL
+                  {snapshot && snapshot.userCbrlBalance > 0n && (
+                    <button
+                      disabled={busy}
+                      onClick={() => setAmountInput(formatUnits(snapshot.userCbrlBalance, 18))}
+                    >
+                      {t("max")}
+                    </button>
+                  )}
+                </span>
+              )}
+            </div>
+            <div className="amount-field">
               <input
                 id="cbrl-amount"
                 type="text"
                 inputMode="decimal"
-                placeholder="0.00"
+                autoComplete="off"
+                placeholder={zero}
+                disabled={busy}
                 value={amountInput}
+                aria-invalid={parsedInput === null}
                 onChange={(e) => setAmountInput(e.target.value)}
-                className="w-full bg-transparent text-2xl font-semibold text-ink outline-none placeholder:text-ink-3/50"
               />
-              <span className="text-sm font-semibold text-ink-2">cBRL</span>
-              {isConnected && snapshot && snapshot.userCbrlBalance > 0n ? (
-                <button
-                  type="button"
-                  onClick={() => setAmountInput(formatUnits(snapshot.userCbrlBalance, 18))}
-                  className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-petrol hover:bg-cream-2"
-                >
-                  {t("max")}
-                </button>
-              ) : null}
+              <span>
+                <TokenMark symbol="cBRL" />
+                cBRL
+              </span>
             </div>
-          </div>
 
-          {/* Compact quote summary */}
-          <div className="flex flex-col gap-2 rounded-2xl bg-cream px-4 py-3 text-xs">
-            <Row
-              label={t("protocolFee")}
-              value={snapshot ? formatBps(snapshot.selfServeFeeBps) : "2.50%"}
-            />
-
-            {tab !== "USDC" && selectedReserve ? (
-              <Row
-                label={t("estimatedOut")}
-                strong
-                value={
-                  redeemBreakdown && redeemBreakdown.netReserveOut > 0n
-                    ? `${formatTokenAmount(redeemBreakdown.netReserveOut, selectedReserve.decimals, 4)} ${selectedReserve.symbol}`
-                    : `0 ${selectedReserve.symbol}`
-                }
-              />
-            ) : null}
-
-            {tab === "USDC" ? (
-              <>
-                {rawContaIn > 0n && usdcQuoteQuery.isFetching ? (
-                  <p className="text-ink-3">{t("loadingQuote")}</p>
-                ) : usdcQuote ? (
-                  <>
-                    <Row
-                      label={t("estimatedOut")}
-                      strong
-                      value={`${formatTokenAmount(usdcQuote.netUsdcOut, 6, 4)} USDC`}
-                    />
-                    <Row label={t("routeLabel")} value={usdcQuote.venueLabel} />
-                  </>
-                ) : rawContaIn > 0n ? (
-                  <p className="text-danger-ink">{t("noQuote")}</p>
-                ) : (
-                  <Row label={t("estimatedOut")} value="0 USDC" />
-                )}
-
-                <div className="flex items-center justify-between border-t border-line/70 pt-2">
-                  <span className="text-ink-3">{t("slippageLabel")}</span>
-                  <div className="flex gap-1">
-                    {SLIPPAGE_OPTIONS.map((bps) => (
-                      <button
-                        key={bps}
-                        type="button"
-                        onClick={() => setSlippageBps(bps)}
-                        className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
-                          slippageBps === bps
-                            ? "bg-petrol text-surface"
-                            : "bg-surface text-ink-3 hover:text-ink"
-                        }`}
-                      >
-                        {(bps / 100).toFixed(1)}%
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </>
-            ) : null}
-          </div>
-
-          {insufficientBalance ? (
-            <p className="text-xs font-medium text-danger-ink">{t("insufficientBalance")}</p>
-          ) : null}
-          {insufficientReserveLiquidity ? (
-            <p className="text-xs font-medium text-danger-ink">{t("insufficientLiquidity")}</p>
-          ) : null}
-
-          {!isConnected ? (
-            <button
-              type="button"
-              disabled={connecting || connectors.length === 0}
-              onClick={() => connect({ connector: connectors[0] })}
-              className="min-h-[48px] w-full rounded-2xl bg-petrol px-4 text-sm font-semibold text-surface transition-colors hover:bg-petrol-ink disabled:opacity-60"
-            >
-              {t("connectWallet")}
-            </button>
-          ) : tab !== "USDC" && selectedReserve ? (
-            <button
-              type="button"
-              disabled={!canExecutePrimary}
-              onClick={() =>
-                redeemBreakdown && void handleDirectRedeem(selectedReserve, redeemBreakdown.contaIn)
-              }
-              className="min-h-[48px] w-full rounded-2xl bg-petrol px-4 text-sm font-semibold text-surface transition-colors hover:bg-petrol-ink disabled:opacity-50"
-            >
-              {t("redeemAction", { symbol: selectedReserve.symbol })}
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={!canExecutePrimary}
-              onClick={() => {
-                if (!usdcQuote) return;
-                void handleDirectRedeem(usdcQuote.reserve, usdcQuote.contaIn);
-              }}
-              className="min-h-[48px] w-full rounded-2xl bg-petrol px-4 text-sm font-semibold text-surface transition-colors hover:bg-petrol-ink disabled:opacity-50"
-            >
-              {t("step1RedeemAction", { symbol: usdcQuote?.reserve.symbol ?? "BRS" })}
-            </button>
-          )}
-
-          {/* Step 2 only when user holds BRS/BRLA in USDC tab */}
-          {isConnected && tab === "USDC" && existingReserveForSwap ? (
-            <div className="flex flex-col gap-2 rounded-2xl border border-line bg-cream-2 p-3.5">
-              <div className="flex items-center justify-between text-xs">
-                <strong className="text-ink">
-                  {t("existingReserveSwapTitle", {
-                    symbol: existingReserveForSwap.symbol,
-                    balance: formatTokenAmount(
-                      existingReserveForSwap.userBalanceRaw,
-                      existingReserveForSwap.decimals,
-                      2,
-                    ),
-                  })}
-                </strong>
-                {existingSwapQuote ? (
-                  <span className="font-mono text-ink-2">
-                    ≈ {formatTokenAmount(existingSwapQuote.amountOut, 6, 4)} USDC
-                  </span>
-                ) : null}
+            <fieldset className="choices" disabled={busy}>
+              <legend>{t("outputLabel")}</legend>
+              <div>
+                {(["BRS", "BRLA", "USDC"] as const).map((symbol) => (
+                  <button
+                    key={symbol}
+                    type="button"
+                    aria-pressed={symbol === tab}
+                    onClick={() => {
+                      setTab(symbol);
+                      setTx({ state: "idle" });
+                    }}
+                  >
+                    <TokenMark symbol={symbol} />
+                    {symbol}
+                  </button>
+                ))}
               </div>
+            </fieldset>
+
+            <div className="quote">
+              <div className="row">
+                <span>{t("protocolFee")}</span>
+                <strong>{decimal((snapshot?.selfServeFeeBps ?? 250) / 100)}%</strong>
+              </div>
+              {tab === "USDC" && (
+                <>
+                  {usdcQuote && (
+                    <div className="row route">
+                      <span>{t("routeLabel")}</span>
+                      <strong>{usdcQuote.venueLabel}</strong>
+                    </div>
+                  )}
+                  <div className="row">
+                    <span>{t("slippageLabel")}</span>
+                    <div className="slippage" role="group" aria-label={t("slippageLabel")}>
+                      {SLIPPAGE_OPTIONS.map((bps) => (
+                        <button
+                          key={bps}
+                          type="button"
+                          disabled={busy}
+                          aria-pressed={bps === slippageBps}
+                          onClick={() => setSlippageBps(bps)}
+                        >
+                          {decimal(bps / 100)}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+              <div className="row estimate" aria-live="polite">
+                <span>{t("estimatedOut")}</span>
+                <strong>
+                  {tab === "USDC" && usdcQuoteQuery.isFetching && !usdcQuote
+                    ? t("loadingQuote")
+                    : `${estimate ?? "—"} ${tab}`}
+                </strong>
+              </div>
+            </div>
+
+            <div className="status error" role="alert">
+              {!isConnected && connectFailed && <p>{t("connectError")}</p>}
+              {parsedInput === null && <p>{t("invalidAmount")}</p>}
+              {insufficientBalance && <p>{t("insufficientBalance")}</p>}
+              {insufficientReserveLiquidity && <p>{t("insufficientLiquidity")}</p>}
+              {tab === "USDC" &&
+                rawContaIn > 0n &&
+                snapshot &&
+                !usdcQuoteQuery.isFetching &&
+                !usdcQuote && <p>{t("noQuote")}</p>}
+            </div>
+            {!isConnected ? (
               <button
-                type="button"
-                disabled={busy || wrongNetwork || !existingSwapQuote}
-                onClick={() => void handleSwapExistingReserveToUsdc(existingReserveForSwap)}
-                className="min-h-[42px] rounded-xl bg-ink px-4 text-xs font-semibold text-surface transition-colors hover:bg-ink-2 disabled:opacity-50"
+                className="primary"
+                disabled={connecting || connectors.length === 0}
+                onClick={() => connect({ connector: connectors[0] })}
               >
-                {step2ButtonLabel}
+                <Icon name="wallet" />
+                {connecting ? t("connecting") : t("connectWallet")}
               </button>
-            </div>
-          ) : null}
+            ) : wrongNetwork ? (
+              <button
+                className="primary"
+                disabled={switching}
+                onClick={() => switchChain({ chainId: BASE_CHAIN_ID })}
+              >
+                {t("switchToBase")}
+              </button>
+            ) : tab === "USDC" ? (
+              <button
+                className="primary"
+                disabled={!canExecutePrimary}
+                onClick={() =>
+                  usdcQuote && void handleDirectRedeem(usdcQuote.reserve, usdcQuote.contaIn)
+                }
+              >
+                {t("step1RedeemAction", { symbol: usdcQuote?.reserve.symbol ?? "BRS / BRLA" })}
+              </button>
+            ) : (
+              <button
+                className="primary"
+                disabled={!canExecutePrimary}
+                onClick={() =>
+                  selectedReserve &&
+                  redeemBreakdown &&
+                  void handleDirectRedeem(selectedReserve, redeemBreakdown.contaIn)
+                }
+              >
+                {t("redeemAction", { symbol: tab })}
+              </button>
+            )}
 
-          {tx.state !== "idle" ? (
-            <div
-              className={`rounded-xl px-3.5 py-2.5 text-xs ${
-                tx.state === "error"
-                  ? "bg-danger-bg text-danger-ink"
-                  : tx.state === "done"
-                    ? "bg-mint text-mint-ink"
-                    : "bg-cream-2 text-ink-2"
-              }`}
-            >
-              {tx.state === "signing" ? t("txPending") : null}
-              {tx.state === "confirming" ? (
-                <span>
-                  {t("txConfirming")}{" "}
-                  <a
-                    href={`${BASESCAN_URL}/tx/${tx.hash}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline"
-                  >
-                    {t("viewOnBasescan")}
-                  </a>
-                </span>
-              ) : null}
-              {tx.state === "done" ? (
-                <span>
-                  {t("txSuccess")} ·{" "}
-                  <a
-                    href={`${BASESCAN_URL}/tx/${tx.hash}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-semibold underline"
-                  >
-                    {t("viewOnBasescan")} ↗
-                  </a>
-                </span>
-              ) : null}
-              {tx.state === "error" ? tx.message : null}
-            </div>
-          ) : null}
-
-          {/* Clean 2.5% crypto vs 0% Pix footnote */}
-          <p className="text-center text-xs leading-relaxed text-ink-3">
-            {t("pixFootnotePrefix")}
-            <a
-              href={CONTA_APP_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="font-medium text-petrol underline underline-offset-2"
-            >
-              {t("pixFootnoteApp")}
-            </a>
-            {t("pixFootnoteSuffix")}
-          </p>
+            {isConnected && tab === "USDC" && existingReserveForSwap && (
+              <section className="swap">
+                <h3>{t("existingReserveSwapTitle", { symbol: existingReserveForSwap.symbol })}</h3>
+                <p>
+                  {amount(
+                    existingReserveForSwap.userBalanceRaw,
+                    existingReserveForSwap.decimals,
+                    existingReserveForSwap.decimals,
+                  )}{" "}
+                  {existingReserveForSwap.symbol}
+                </p>
+                {existingSwapQuote ? (
+                  <>
+                    <strong>≈ {amount(existingSwapQuote.amountOut, 6, 4)} USDC</strong>
+                    <p>{existingSwapQuote.venueLabel}</p>
+                  </>
+                ) : (
+                  <p>{existingSwapQuoteQuery.isFetching ? t("loadingQuote") : t("noQuote")}</p>
+                )}
+                <button
+                  className="primary"
+                  disabled={busy || wrongNetwork || !existingSwapQuote}
+                  onClick={() => void handleSwapExistingReserveToUsdc(existingReserveForSwap)}
+                >
+                  {step2ButtonLabel}
+                </button>
+              </section>
+            )}
+            {tx.state !== "idle" && (
+              <div className={`transaction ${tx.state}`} role="status">
+                {tx.state === "error" ? (
+                  tx.message
+                ) : tx.state === "signing" ? (
+                  t("txPending")
+                ) : (
+                  <>
+                    {tx.state === "done" ? t("txSuccess") : t("txConfirming")}{" "}
+                    <a href={`${BASESCAN_URL}/tx/${tx.hash}`} target="_blank" rel="noreferrer">
+                      {t("viewOnBasescan")} <Icon name="external" />
+                    </a>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          <a className="pix" href={CONTA_APP_URL} target="_blank" rel="noreferrer">
+            <Icon name="pix" />
+            <span>
+              <strong>{t("pix")}</strong>
+              <small>10 cBRL → 10 BRL</small>
+            </span>
+            <span>
+              {t("pixApp")} <Icon name="external" />
+            </span>
+          </a>
         </section>
+      </main>
 
-        {/* What is cBRL, live backing & proof of reserves */}
-        <section className="flex flex-col gap-5 rounded-3xl border border-line bg-surface p-5 sm:p-6">
-          <div>
-            <h2 className="text-sm font-semibold text-ink">{t("aboutTitle")}</h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-ink-2">{t("aboutBody")}</p>
-          </div>
-
-          <div className="border-t border-line pt-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-3">
-                {t("liquidityTitle")}
-              </h3>
-              {backingPct ? (
-                <span className="rounded-full bg-mint px-2.5 py-0.5 text-[11px] font-semibold text-mint-ink">
-                  {t("backedBadge", { pct: backingPct })}
-                </span>
-              ) : null}
+      <section className="reserves" aria-labelledby="reserves-title">
+        <div className="row">
+          <h2 id="reserves-title">{t("liquidityTitle")}</h2>
+          {snapshotQuery.isError || snapshotQuery.isPaused ? (
+            <button className="retry" onClick={() => void snapshotQuery.refetch()}>
+              {t("retry")}
+            </button>
+          ) : snapshot ? (
+            <span className="live">{t("live")}</span>
+          ) : (
+            <span>{t("loading")}</span>
+          )}
+          <a href={`${BASESCAN_URL}/address/${ADDRESSES.diamond}`} target="_blank" rel="noreferrer">
+            {t("viewOnBasescan")} <Icon name="external" />
+          </a>
+        </div>
+        <div className="figures">
+          <dl>
+            <div>
+              <dt>{t("supplyLabel")}</dt>
+              <dd>{snapshot ? amount(snapshot.totalLiabilitiesCbrl, 18) : "—"}</dd>
             </div>
-
-            <div className="grid grid-cols-2 gap-3 rounded-2xl bg-cream p-3.5">
-              <div>
-                <span className="block text-[11px] text-ink-3">{t("supplyLabel")}</span>
-                <strong className="mt-0.5 block font-mono text-base font-semibold text-ink">
-                  {snapshot ? formatTokenAmount(snapshot.cbrlTotalSupply, 18, 2) : "—"}
-                </strong>
-              </div>
-              <div>
-                <span className="block text-[11px] text-ink-3">{t("backingLabel")}</span>
-                <strong className="mt-0.5 block font-mono text-base font-semibold text-ink">
-                  {snapshot ? formatTokenAmount(snapshot.totalBackingCbrl, 18, 2) : "—"}
-                </strong>
-              </div>
+            <div>
+              <dt>{t("backingLabel")}</dt>
+              <dd>{snapshot ? amount(snapshot.totalBackingCbrl, 18) : "—"}</dd>
             </div>
-
-            {/* Reserve split bar */}
-            {snapshot && snapshot.totalBackingCbrl > 0n ? (
-              <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-cream-2">
-                <div className="bg-petrol" style={{ width: `${brsSharePct}%` }} />
-                <div className="bg-petrol/40" style={{ width: `${100 - brsSharePct}%` }} />
-              </div>
-            ) : null}
-
-            {/* Live reserve balances + Proof of Reserves links */}
-            <div className="mt-3 flex flex-col divide-y divide-line text-xs">
-              {brsReserve ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-petrol" />
-                    <span className="font-semibold text-ink">BRS</span>
-                    <span className="font-mono text-ink-2">
-                      {formatTokenAmount(brsReserve.diamondBalanceRaw, brsReserve.decimals, 2)}
-                    </span>
-                  </div>
-                  <a
-                    href={BRS_PROOF_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-medium text-petrol hover:underline"
-                  >
-                    {t("proofBrsLabel")} ↗
-                  </a>
+            <div>
+              <dt>{t("coverage")}</dt>
+              <dd>{backingPct !== null ? decimal(backingPct) + "%" : "—"}</dd>
+            </div>
+          </dl>
+          <div className="breakdown">
+            <div className="split" aria-hidden="true">
+              {brsShare !== null && (
+                <>
+                  <span style={{ flex: brsShare }} />
+                  <span style={{ flex: 1 - brsShare }} />
+                </>
+              )}
+            </div>
+            <div className="row">
+              {reserveRows.map(({ symbol, reserve }) => (
+                <div key={symbol}>
+                  <span>{symbol}</span>{" "}
+                  <strong>
+                    {reserve ? amount(reserve.diamondBalanceRaw, reserve.decimals) : "—"}
+                  </strong>
                 </div>
-              ) : null}
-
-              {brlaReserve ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-petrol/40" />
-                    <span className="font-semibold text-ink">BRLA</span>
-                    <span className="font-mono text-ink-2">
-                      {formatTokenAmount(brlaReserve.diamondBalanceRaw, brlaReserve.decimals, 2)}
-                    </span>
-                  </div>
-                  <a
-                    href={BRLA_PROOF_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-medium text-petrol hover:underline"
-                  >
-                    {t("proofBrlaLabel")} ↗
-                  </a>
-                </div>
-              ) : null}
+              ))}
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-3">
-            <a
-              href={`${BASESCAN_URL}/address/${ADDRESSES.diamond}`}
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-petrol hover:underline"
-            >
-              {t("verifyOnBasescan")} ↗
+        </div>
+        <div className="proofs">
+          <span>{t("proofs")}</span>
+          {reserveRows.map(({ symbol, href, source }) => (
+            <a key={symbol} href={href} target="_blank" rel="noreferrer">
+              {symbol} · {source} <Icon name="external" />
             </a>
-            <a
-              href={GITHUB_REPO_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 font-medium text-ink-2 hover:text-petrol hover:underline"
-            >
-              <GitHubIcon />
-              <span>{t("viewSourceGithub")} ↗</span>
-            </a>
-          </div>
-        </section>
-      </div>
-    </div>
-  );
-}
-
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-ink-3">{label}</span>
-      <span className={strong ? "font-mono text-sm font-semibold text-ink" : "font-mono text-ink-2"}>
-        {value}
-      </span>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

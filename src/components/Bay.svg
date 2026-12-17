@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 206" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <pattern id="mist" width="5" height="3" patternUnits="userSpaceOnUse">
+      <path d="M0 1H5" stroke="#688783" stroke-width=".75"/>
+    </pattern>
+    <pattern id="stone" width="5" height="5" patternTransform="rotate(18)" patternUnits="userSpaceOnUse">
+      <path d="M1 0V5M3 0V5" stroke="#285d61" stroke-width=".7"/>
+    </pattern>
+    <pattern id="shade" width="4" height="4" patternTransform="rotate(-28)" patternUnits="userSpaceOnUse">
+      <path d="M1 0V4" stroke="#154952" stroke-width="1.4"/>
+    </pattern>
+    <pattern id="rays" width="4" height="3" patternUnits="userSpaceOnUse">
+      <path d="M0 1H4" stroke="#ba8544" stroke-width="1.5"/>
+    </pattern>
+    <pattern id="ripples" width="93" height="10" patternUnits="userSpaceOnUse">
+      <path d="M3 1h14m5 0h21m15 0h29M1 4h27m5 0h4m8 0h20m6 0h10M19 7h43m16 0h13" stroke="#477679" stroke-width=".8"/>
+    </pattern>
+    <path id="rock" d="M128 154q18-7 29-24l9-8 7-13 7-7q5-10 8-29l4-16 6-13 6-8 6-3 6-1 7 2 7 6 7 11 5 14 4 19 3 7 4 21 7 12 6 6 6 10 12 8 15 6Z"/>
+    <path id="hill" d="m8 154 17-4 15-8 8-3 14-10 9-9 8-6 6-11 4-3 4-6 5-2 4-4 7 1 6 4 8 2 8 7 3 6 8 5 6 9 6 3 7 10 13 4 8 7 13 3 10 5Z"/>
+  </defs>
+  <!-- Sun, clouds and distant ranges -->
+  <circle cx="329" cy="80" r="38" fill="#ead7af"/>
+  <circle cx="329" cy="80" r="38" fill="url(#rays)"/>
+  <path stroke="#b0854d" d="M284 80h63m-21 4h60m-30-7h23m-5 7h22m-91-27h-38m14-4h14M84 54h53m-28-4h36m-78 8h39m306 41h33m-52 3h33"/>
+  <path fill="url(#mist)" stroke="#789491" stroke-width=".8" d="m34 148 26-8 13-7 30-7 27-13 19-4 9-8 4-1 10 6 24 5 17-7 7-1 17 9 19 3 13 5 12-3 13-8 13 1 10-5 8 3 12 10 9 2 18 11 13 1 14-5 6-5 6 1 19-10 11 1 13 9 7 1 17 12 13 2 16 8Z"/>
+  <path fill="#f3efe6" d="m245 144 21-10 8-1 10-6 9 2 8-4 10 2 24 10 16-2 8 3 12 1 7 5 29 5H245Z"/>
+  <path fill="url(#stone)" opacity=".75" d="m245 144 21-10 8-1 10-6 9 2 8-4 10 2 24 10 16-2 8 3 12 1 7 5 29 5H245Z"/>
+  <!-- Pão de Açúcar and the cable car -->
+  <use href="#rock" fill="#f3efe6"/>
+  <use href="#rock" fill="url(#stone)" stroke="#21565b" stroke-width="1.6"/>
+  <path fill="url(#shade)" d="M214 33q-13 14-14 29l-4 25-6 17-1 11-10 21 19-18-5 14 12-7 15-31-4 21-12 19 18-11 19 11 12 1 31 17H133l24-22 9-8 7-13 7-7q5-10 8-29l4-16 6-13 6-8Z"/>
+  <path stroke="#1b5056" stroke-width="1.4" d="m207 37-7 8-7 21-4 21-4 15-5 8-7 18m38-88-6 14-7 38-10 22m29-75 5 11-1 23-5 17m2-36-5 29-3 9-5 12m24-57 5 19 2 20 4 7 8 26 5 10m-17-26 5 18m-14-56-3 23-7 23m-10-41-2 12-4 9m23 4-8 17-3 10m20-35-4 15-1 13m-36-56-1 14m-20 40-8 17"/>
+  <path stroke="#275861" d="M103 87q57-21 103-56M103 89q57-21 103-56m-3-1v-4h12v4m-59 34v-6"/>
+  <path fill="#275861" d="M152 65h9l-1 5h-7Zm-51 20h8v4h-8Z"/>
+  <use href="#hill" fill="#f3efe6"/>
+  <use href="#hill" fill="url(#shade)" stroke="#25585b" stroke-width="1.2"/>
+  <path fill="url(#stone)" d="m21 152 23-8 32-26 27-29-7 19-11 13 13-9 10-15-3 18 14-4 10 7 11 14 13 4 18 10 26 7Z"/>
+  <path stroke="#28585b" d="m111 94 8 10 6 3 7 10 9 7 3 8m-42-36-17 20-6 4m23-17-12 15m24-9 7 9 3 2 4 7m-64 10 12-9 4-5"/>
+  <!-- Shoreline and water -->
+  <path fill="#275960" d="m4 155 40-6 17-7 8-1 4-3 6-1 4-4 11-1 5-4 10 1 4-2 12 5 13 1 9 4 17-1 5 3 12-1 14-6 8 1 9-4 11 2 8 4 9 1 10 5 7-1 3 4 21 3 16 7Z"/>
+  <path stroke="#f3efe6" d="m53 151 19-4 9-4 23-5 10 1 13 3 10-1 14 4 14 1m-62-15 12 2 12 4m53 6 16-5 9 1 8-3 12 2 15 6m-54 1 15-3 8 1 10-1"/>
+  <path fill="url(#ripples)" d="M2 155h509l-50 12-37 3-10 5-57 2-69 11-58 8-97-8-27-6-52-4 29-6-51-1Z"/>
+  <path stroke="#245a66" d="M6 155h332m13 0h157M51 159h79m-26 4h59m30-5h53m-118 11h68m-32 5h12m16 5h71m17-8h39m136-13h33m-81 11h37m-77 6h26m-209 11h34m51 5h24"/>
+  <path fill="#245a66" d="M367 163h32l-6 4h-20Zm19-29-16 27h16Z"/>
+  <path fill="#f3efe6" stroke="#245a66" d="M389 137q2 14 10 23h-10Z"/>
+  <path stroke="#245a66" stroke-width="1.5" d="M388 133v30M401 62q5-2 9 3 1-6 8-7m-36 14q4 0 6 3 2-5 6-5m-28-42q5-1 8 2 1-5 6-5"/>
+</svg>
