@@ -55,6 +55,19 @@ export const DICT = {
     backingLabel: "Reservas en BRL",
     coverage: "Cobertura",
     proofs: "Pruebas de reservas",
+    faqTitle: "Preguntas frecuentes",
+    faqBrsVsBrlaQ: "¿Por qué hay más reservas en BRS que en BRLA?",
+    faqBrsVsBrlaA:
+      "Principalmente porque BRS tiene hoy una mayor liquidez on-chain frente a USDC, al menos en la red Base, lo que permite convertir montos mayores con menor deslizamiento. Todas las reservas (BRS y BRLA) respaldan cBRL 1:1 directamente en el contrato inteligente.",
+    faqFeeQ: "¿Por qué convertir a cripto tiene 2,5% de comisión si Pix es gratis?",
+    faqFeeA:
+      "El contrato inteligente cobra una comisión del 2,5% para convertir cBRL a otras criptos (BRS, BRLA o USDC). Si quieres retirar reales directamente a una cuenta bancaria, siempre puedes hacer un Pix desde la app de Conta con 0% de comisión (10 cBRL → 10 BRL).",
+    faqVerifyQ: "¿Cómo verifico que el respaldo 1:1 es real?",
+    faqVerifyA:
+      "Todas las cifras de arriba se leen en vivo desde Base: la suma de BRS y BRLA en el contrato Diamond cubre el 100% del cBRL en circulación (incluyendo los links de pago activos en escrow). Además, puedes revisar las pruebas de reservas independientes de BRS y BRLA.",
+    faqOfflineQ: "¿Puedo convertir mi cBRL aunque Conta no esté disponible?",
+    faqOfflineA:
+      "Sí. Esta página es open source, 100% estática y no usa ningún servidor de Conta: lee y envía transacciones directo a la red Base desde tu navegador, y también puedes descargarla desde GitHub y correrla localmente.",
   },
   pt: {
     language: "Idioma",
@@ -110,6 +123,19 @@ export const DICT = {
     backingLabel: "Reservas em BRL",
     coverage: "Cobertura",
     proofs: "Provas de reservas",
+    faqTitle: "Perguntas frequentes",
+    faqBrsVsBrlaQ: "Por que há mais reservas em BRS do que em BRLA?",
+    faqBrsVsBrlaA:
+      "Principalmente porque o BRS tem hoje uma liquidez on-chain maior em relação ao USDC, ao menos na rede Base, o que permite converter valores maiores com menor impacto de preço. Todas as reservas (BRS e BRLA) lastreiam o cBRL 1:1 diretamente no contrato inteligente.",
+    faqFeeQ: "Por que converter para cripto tem taxa de 2,5% se o Pix é gratuito?",
+    faqFeeA:
+      "O contrato inteligente cobra uma taxa de 2,5% para converter cBRL em outras criptos (BRS, BRLA ou USDC). Se você quiser sacar reais direto para uma conta bancária, sempre pode fazer um Pix pelo app da Conta com taxa de 0% (10 cBRL → 10 BRL).",
+    faqVerifyQ: "Como conferir se o lastro 1:1 é real?",
+    faqVerifyA:
+      "Todos os números acima são lidos ao vivo na Base: a soma de BRS e BRLA no contrato Diamond cobre 100% do cBRL em circulação (incluindo links de pagamento ativos em custódia). Você também pode consultar as provas de reservas independentes de BRS e BRLA.",
+    faqOfflineQ: "Consigo converter meu cBRL mesmo se a Conta estiver fora do ar?",
+    faqOfflineA:
+      "Sim. Esta página é open source, 100% estática e não depende de nenhum servidor da Conta: ela lê e envia transações direto para a Base pelo seu navegador, e você também pode baixá-la no GitHub e rodar localmente.",
   },
   en: {
     language: "Language",
@@ -165,6 +191,19 @@ export const DICT = {
     backingLabel: "Reserves in BRL",
     coverage: "Backing ratio",
     proofs: "Proof of reserves",
+    faqTitle: "Frequently asked questions",
+    faqBrsVsBrlaQ: "Why are there more reserves in BRS than in BRLA?",
+    faqBrsVsBrlaA:
+      "Mainly because BRS currently has deeper on-chain liquidity against USDC, at least on Base, allowing larger conversions with less price impact. Both BRS and BRLA back cBRL 1:1 directly inside the smart contract.",
+    faqFeeQ: "Why does converting to crypto cost 2.5% when Pix is free?",
+    faqFeeA:
+      "The smart contract enforces a 2.5% fee when converting cBRL into other crypto assets (BRS, BRLA, or USDC). If you want Brazilian reais in a bank account, you can always send a Pix from the Conta app with a 0% fee (10 cBRL → 10 BRL).",
+    faqVerifyQ: "How can I verify the 1:1 backing?",
+    faqVerifyA:
+      "Every figure above is read live from Base: the BRS and BRLA balances in the Diamond contract cover 100% of cBRL in circulation (including active payment links held in escrow). You can also audit each issuer's independent proof of reserves above.",
+    faqOfflineQ: "Can I convert my cBRL even if Conta is unavailable?",
+    faqOfflineA:
+      "Yes. This page is open source, 100% static, and talks to no Conta servers: it reads and submits transactions straight to Base from your browser, and you can also download it from GitHub and run it locally.",
   },
 } as const;
 

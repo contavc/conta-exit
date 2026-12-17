@@ -458,13 +458,15 @@ h3 {
   color: var(--ink);
 }
 .intro p a,
-.breakdown .row a {
+.breakdown .row a,
+.faq p a {
   text-decoration: underline;
   text-decoration-color: rgba(36, 90, 102, 0.35);
   text-underline-offset: 3px;
 }
 .intro p a:hover,
-.breakdown .row a:hover {
+.breakdown .row a:hover,
+.faq p a:hover {
   text-decoration-color: currentColor;
 }
 .reserves > .row a {
@@ -540,6 +542,50 @@ dd {
   border-top: 1px solid var(--line);
 }
 
+.faq {
+  border-top: 1px solid var(--line);
+  padding: 35px 0 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 0.55fr) minmax(0, 1fr);
+  gap: clamp(24px, 5vw, 72px);
+  align-items: start;
+}
+.faq h2 {
+  color: var(--ink);
+}
+.faq-list details {
+  margin-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.faq-list details:first-child {
+  border-top: 1px solid var(--line);
+}
+.faq-list summary {
+  width: 100%;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+}
+.faq-list summary:hover {
+  color: var(--deep);
+  text-decoration: none;
+}
+.faq-list summary .chevron-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.faq-list p {
+  padding: 0 28px 18px 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
 @media (max-width: 1000px) {
   .shell {
     padding-inline: 30px;
@@ -592,13 +638,13 @@ dd {
     text-align: center;
   }
   .intro p,
-  details {
+  .intro details {
     order: 1;
     margin-top: 0;
     max-width: none;
   }
   .intro p + p,
-  details {
+  .intro details {
     margin-top: -13px;
   }
   .reserves {
@@ -612,6 +658,15 @@ dd {
   }
   .proofs {
     display: grid;
+  }
+  .faq {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    padding: 25px 0 48px;
+  }
+  .faq-list details {
+    order: 0;
+    margin-top: 0;
   }
   dl {
     flex-wrap: wrap;
@@ -653,7 +708,7 @@ dd {
     margin-block: 19px 28px;
   }
   .intro p + p,
-  details {
+  .intro details {
     margin-top: -6px;
   }
   .converter {

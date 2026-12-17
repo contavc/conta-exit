@@ -783,6 +783,28 @@ export function App() {
           ))}
         </div>
       </section>
+
+      <section className="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">{t("faqTitle")}</h2>
+        <div className="faq-list">
+          {(
+            [
+              ["faqBrsVsBrlaQ", "faqBrsVsBrlaA"],
+              ["faqFeeQ", "faqFeeA"],
+              ["faqVerifyQ", "faqVerifyA"],
+              ["faqOfflineQ", "faqOfflineA"],
+            ] as const
+          ).map(([qKey, aKey], index) => (
+            <details key={qKey} open={index === 0}>
+              <summary>
+                <span>{t(qKey)}</span>
+                <Icon name="chevron" />
+              </summary>
+              <p>{linkReserveSymbols(t(aKey))}</p>
+            </details>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
