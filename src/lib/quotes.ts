@@ -1,21 +1,19 @@
 import { type Address } from "viem";
 import type { makeBasePublicClient } from "./wagmi";
-
-export type BasePublicClient = ReturnType<typeof makeBasePublicClient>;
 import {
   ADDRESSES,
   AERO_METAQUOTER_ABI,
   CBRL_ABI,
   DIAMOND_ABI,
   ERC20_ABI,
-  PAUSE_DOMAIN_FEES,
   PAUSE_DOMAIN_STABLECOIN,
   SLIPSTREAM_QUOTER_ABI,
   TICK_SPACING,
-  V4_QUOTER_ABI,
   sameAddress,
 } from "./contracts";
 import { calculateRedeemBreakdown, reserveScale } from "./math";
+
+export type BasePublicClient = ReturnType<typeof makeBasePublicClient>;
 
 export interface ReserveSnapshot {
   address: Address;
@@ -30,31 +28,22 @@ export interface ReserveSnapshot {
 export interface ProtocolSnapshot {
   cbrlAddress: Address;
   selfServeFeeBps: number;
-  withdrawFeeBps: number;
   stablecoinPaused: boolean;
-  feesPaused: boolean;
-  cryptoReserveToken: Address;
-  cryptoReservePaused: boolean;
   reserves: ReserveSnapshot[];
   userCbrlBalance: bigint;
   userUsdcBalance: bigint;
   userEthBalance: bigint;
-  userKycApproved: boolean;
   userFrozen: boolean;
   redeemLiveOnChain: boolean | null;
 }
 
 export interface UsdcQuoteResult {
   reserve: ReserveSnapshot;
-  mode: "atomic_diamond" | "redeem_then_swap";
   contaIn: bigint;
-  /** Gross USDC before Diamond's 2.5% fee (atomic) or direct DEX output after redeem fee (2-step). */
-  grossUsdcOut: bigint;
-  /** Estimated net USDC received by the user. */
-  netUsdcOut: bigint;
-  /** Expected reserve token received in Step 1 (for 2-step flow). */
+  /** Expected reserve token received in Step 1 (`Diamond.redeem`, net of 2.5% fee). */
   step1ReserveOut: bigint;
-  /** DEX router for Step 2 (2-step flow). */
+  /** Estimated USDC received in Step 2 (direct Base DEX swap). */
+  netUsdcOut: bigint;
   swapRouter: Address;
   tickSpacing: number;
   venueLabel: string;
@@ -64,15 +53,7 @@ export async function fetchProtocolSnapshot(
   client: BasePublicClient,
   account?: Address,
 ): Promise<ProtocolSnapshot> {
-  const [
-    cbrlAddress,
-    selfServeFeeBps,
-    withdrawFeeBps,
-    stablecoinPaused,
-    feesPaused,
-    reserveAddresses,
-    cryptoConfig,
-  ] = await Promise.all([
+  const [cbrlAddress, selfServeFeeBps, stablecoinPaused, reserveAddresses] = await Promise.all([
     client.readContract({
       address: ADDRESSES.diamond,
       abi: DIAMOND_ABI,
@@ -86,29 +67,13 @@ export async function fetchProtocolSnapshot(
     client.readContract({
       address: ADDRESSES.diamond,
       abi: DIAMOND_ABI,
-      functionName: "withdrawFeeBps",
-    }),
-    client.readContract({
-      address: ADDRESSES.diamond,
-      abi: DIAMOND_ABI,
       functionName: "isPaused",
       args: [PAUSE_DOMAIN_STABLECOIN],
     }),
     client.readContract({
       address: ADDRESSES.diamond,
       abi: DIAMOND_ABI,
-      functionName: "isPaused",
-      args: [PAUSE_DOMAIN_FEES],
-    }),
-    client.readContract({
-      address: ADDRESSES.diamond,
-      abi: DIAMOND_ABI,
       functionName: "reserveTokens",
-    }),
-    client.readContract({
-      address: ADDRESSES.diamond,
-      abi: DIAMOND_ABI,
-      functionName: "cryptoReserveConfig",
     }),
   ]);
 
@@ -174,7 +139,7 @@ export async function fetchProtocolSnapshot(
     return rank(a) - rank(b);
   });
 
-  const [userCbrlBalance, userUsdcBalance, userEthBalance, userKycApproved, userFrozen] = account
+  const [userCbrlBalance, userUsdcBalance, userEthBalance, userFrozen] = account
     ? await Promise.all([
         client.readContract({
           address: cbrlAddress,
@@ -190,19 +155,13 @@ export async function fetchProtocolSnapshot(
         }),
         client.getBalance({ address: account }),
         client.readContract({
-          address: ADDRESSES.diamond,
-          abi: DIAMOND_ABI,
-          functionName: "isKycApproved",
-          args: [account],
-        }),
-        client.readContract({
           address: cbrlAddress,
           abi: CBRL_ABI,
           functionName: "frozen",
           args: [account],
         }),
       ])
-    : [0n, 0n, 0n, false, false];
+    : [0n, 0n, 0n, false];
 
   // Probe whether `redeem(address,uint256,uint16)` is live on Base (vs still returning
   // WithdrawalQuoteRequired from the legacy stub).
@@ -219,14 +178,11 @@ export async function fetchProtocolSnapshot(
     redeemLiveOnChain = true;
   } catch (err) {
     const msg = String((err as { shortMessage?: string; message?: string })?.shortMessage ?? err);
-    // ZeroAmount (0x1f2a2005) proves StablecoinFacet.redeem is active;
-    // WithdrawalQuoteRequired (0xb622b35b) proves the old stub is still installed.
     if (msg.includes("0xb622b35b") || msg.includes("WithdrawalQuoteRequired")) {
       redeemLiveOnChain = false;
     } else if (
       msg.includes("0x1f2a2005") ||
       msg.includes("ZeroAmount") ||
-      msg.includes("NotKycApproved") ||
       msg.includes("DomainPaused")
     ) {
       redeemLiveOnChain = true;
@@ -236,16 +192,11 @@ export async function fetchProtocolSnapshot(
   return {
     cbrlAddress,
     selfServeFeeBps: Number(selfServeFeeBps),
-    withdrawFeeBps: Number(withdrawFeeBps),
     stablecoinPaused,
-    feesPaused,
-    cryptoReserveToken: cryptoConfig[0],
-    cryptoReservePaused: cryptoConfig[4],
     reserves,
     userCbrlBalance,
     userUsdcBalance,
     userEthBalance,
-    userKycApproved,
     userFrozen,
     redeemLiveOnChain,
   };
@@ -258,12 +209,11 @@ export async function quoteReserveToUsdc(
   client: BasePublicClient,
   reserveAddress: Address,
   amountIn: bigint,
-  includeUniswapV4 = false,
 ): Promise<{ amountOut: bigint; venueLabel: string } | null> {
   if (amountIn <= 0n) return null;
 
   if (sameAddress(reserveAddress, ADDRESSES.brs)) {
-    const aeroPromise = client
+    const aeroOut = await client
       .readContract({
         address: ADDRESSES.aeroMetaQuoter,
         abi: AERO_METAQUOTER_ABI,
@@ -273,42 +223,9 @@ export async function quoteReserveToUsdc(
       .then((res) => res[0])
       .catch(() => 0n);
 
-    const v4Promise = includeUniswapV4
-      ? client
-          .readContract({
-            address: ADDRESSES.diamond,
-            abi: DIAMOND_ABI,
-            functionName: "reserveV4Pool",
-            args: [ADDRESSES.brs],
-          })
-          .then(async ([isSet, key]) => {
-            if (!isSet) return 0n;
-            const res = await client.readContract({
-              address: ADDRESSES.uniswapV4Quoter,
-              abi: V4_QUOTER_ABI,
-              functionName: "quoteExactInputSingle",
-              args: [
-                {
-                  poolKey: key,
-                  zeroForOne: sameAddress(ADDRESSES.brs, key.currency0),
-                  exactAmount: amountIn,
-                  hookData: "0x",
-                },
-              ],
-            });
-            return res[0];
-          })
-          .catch(() => 0n)
-      : Promise.resolve(0n);
-
-    const [aeroOut, v4Out] = await Promise.all([aeroPromise, v4Promise]);
-    if (v4Out > aeroOut && v4Out > 0n) {
-      return { amountOut: v4Out, venueLabel: "Uniswap v4 (BRS/USDC)" };
-    }
-    if (aeroOut > 0n) {
-      return { amountOut: aeroOut, venueLabel: "Aero Slipstream (BRS/USDC)" };
-    }
-    return null;
+    return aeroOut > 0n
+      ? { amountOut: aeroOut, venueLabel: "Aero Slipstream (BRS/USDC)" }
+      : null;
   }
 
   if (sameAddress(reserveAddress, ADDRESSES.brla)) {
@@ -336,23 +253,15 @@ export async function quoteReserveToUsdc(
 }
 
 /**
- * Computes the best on-chain cBRL -> USDC quote across available reserves.
- * - KYC wallets can use the Diamond's atomic 1-tx `withdrawWithFeeFromReserve`.
- * - Non-KYC wallets (and anyone preferring 2-step exit) use `redeem` -> DEX swap.
+ * Computes the best permissionless cBRL -> USDC quote across enabled reserves
+ * (`Diamond.redeem` -> Base DEX swap, no KYC required for any wallet).
  */
 export async function quoteCbrlToUsdc(
   client: BasePublicClient,
   snapshot: ProtocolSnapshot,
   rawContaIn: bigint,
-  preferAtomicIfKyc: boolean,
 ): Promise<UsdcQuoteResult | null> {
   if (rawContaIn <= 0n) return null;
-
-  const useAtomic =
-    preferAtomicIfKyc &&
-    snapshot.userKycApproved &&
-    !snapshot.feesPaused &&
-    !snapshot.cryptoReservePaused;
 
   const eligible = snapshot.reserves.filter(
     (r) =>
@@ -370,45 +279,19 @@ export async function quoteCbrlToUsdc(
         ? TICK_SPACING.brs
         : TICK_SPACING.brla;
 
-      if (useAtomic) {
-        const breakdown = calculateRedeemBreakdown(rawContaIn, reserve.decimals, 0);
-        if (breakdown.contaIn === 0n) return null;
-        const dex = await quoteReserveToUsdc(
-          client,
-          reserve.address,
-          breakdown.totalReserveOut,
-          true,
-        );
-        if (!dex) return null;
-        const feeUsdc = (dex.amountOut * BigInt(snapshot.withdrawFeeBps)) / 10_000n;
-        return {
-          reserve,
-          mode: "atomic_diamond",
-          contaIn: breakdown.contaIn,
-          grossUsdcOut: dex.amountOut,
-          netUsdcOut: dex.amountOut - feeUsdc,
-          step1ReserveOut: breakdown.totalReserveOut,
-          swapRouter,
-          tickSpacing,
-          venueLabel: `${dex.venueLabel} · Diamond atomic`,
-        };
-      }
-
       const breakdown = calculateRedeemBreakdown(
         rawContaIn,
         reserve.decimals,
         snapshot.selfServeFeeBps,
       );
       if (breakdown.contaIn === 0n || breakdown.netReserveOut === 0n) return null;
-      const dex = await quoteReserveToUsdc(client, reserve.address, breakdown.netReserveOut, false);
+      const dex = await quoteReserveToUsdc(client, reserve.address, breakdown.netReserveOut);
       if (!dex) return null;
       return {
         reserve,
-        mode: "redeem_then_swap",
         contaIn: breakdown.contaIn,
-        grossUsdcOut: dex.amountOut,
-        netUsdcOut: dex.amountOut,
         step1ReserveOut: breakdown.netReserveOut,
+        netUsdcOut: dex.amountOut,
         swapRouter,
         tickSpacing,
         venueLabel: dex.venueLabel,

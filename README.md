@@ -1,16 +1,19 @@
 # Conta Exit
 
-Open-source, 100% static client-side web interface to convert **cBRL** into its Base backing reserves (**BRS**, **BRLA**) or swap directly to **USDC** — with **zero dependency on Conta servers or APIs**.
+Open-source, 100% static client-side web interface to convert **ContaBRL (cBRL)** into its Base backing reserves (**BRS**, **BRLA**) or swap directly to **USDC** — **no KYC required** and **zero dependency on Conta servers or APIs**.
 
 Every read and transaction goes straight from your browser to a Base RPC endpoint and the verified on-chain contracts.
 
-## What you can do
+## Fees
+
+- **cBRL → any other crypto (BRS, BRLA, USDC)**: **2.5% protocol fee** enforced on-chain (`selfServeFeeBps`).
+- **Pix from the Conta app**: **0% fee** — if you want Brazilian reais directly to a bank account, you can always send a Pix from [app.conta.vc](https://app.conta.vc) with zero fee (`10 cBRL → 10 BRL`).
+
+## What you can do (no KYC required)
 
 1. **Redeem cBRL → BRS**: calls `Diamond.redeem(BRS, contaIn, selfServeFeeBps)` directly on Base.
 2. **Redeem cBRL → BRLA**: calls `Diamond.redeem(BRLA, contaIn, selfServeFeeBps)` directly on Base.
-3. **Swap cBRL → USDC**:
-   - **KYC-approved wallets**: atomic single-transaction swap via `Diamond.withdrawWithFeeFromReserve(...)` using on-chain quotes from Aero Slipstream, Uniswap v4, and Aerodrome Slipstream.
-   - **Non-KYC wallets**: permissionless 2-step exit (`Diamond.redeem(...)` → direct DEX swap on Aero / Aerodrome Slipstream).
+3. **Swap cBRL → USDC**: permissionless 2-step flow directly on Base (`Diamond.redeem` into BRS/BRLA → direct on-chain swap on Aero / Aerodrome Slipstream into USDC).
 
 ## Using with an exported Conta private key
 

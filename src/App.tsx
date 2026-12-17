@@ -13,6 +13,7 @@ import {
   ADDRESSES,
   BASESCAN_URL,
   BASE_CHAIN_ID,
+  CONTA_APP_URL,
   DEFAULT_BASE_RPC,
   DIAMOND_ABI,
   ERC20_ABI,
@@ -26,7 +27,6 @@ import {
   formatBps,
   formatTokenAmount,
   parseAmountInput,
-  randomBytes32,
 } from "./lib/math";
 import {
   fetchProtocolSnapshot,
@@ -98,21 +98,15 @@ export function App({
   }, [snapshot, selectedReserve, rawContaIn]);
 
   const usdcQuoteQuery = useQuery({
-    queryKey: [
-      "usdc-quote",
-      rpcUrl,
-      rawContaIn.toString(),
-      snapshot?.userKycApproved ?? false,
-      snapshot?.selfServeFeeBps ?? 250,
-    ],
+    queryKey: ["usdc-quote", rpcUrl, rawContaIn.toString(), snapshot?.selfServeFeeBps ?? 250],
     enabled: Boolean(tab === "USDC" && snapshot && rawContaIn > 0n),
-    queryFn: () => quoteCbrlToUsdc(publicClient, snapshot!, rawContaIn, true),
+    queryFn: () => quoteCbrlToUsdc(publicClient, snapshot!, rawContaIn),
     staleTime: 10_000,
   });
 
   const usdcQuote = usdcQuoteQuery.data ?? null;
 
-  // Check if user already holds BRS or BRLA in their wallet (e.g., after Step 1 of 2-step USDC exit)
+  // Check if user already holds BRS or BRLA in their wallet (e.g., after Step 1 of USDC exit)
   const existingReserveForSwap = useMemo(() => {
     if (tab !== "USDC" || !snapshot) return null;
     if (brsReserve && brsReserve.userBalanceRaw > 0n) return brsReserve;
@@ -157,7 +151,6 @@ export function App({
         publicClient,
         existingReserveForSwap!.address,
         existingReserveForSwap!.userBalanceRaw,
-        false,
       ),
   });
 
@@ -201,22 +194,6 @@ export function App({
     );
   }
 
-  async function handleAtomicUsdcSwap() {
-    if (!usdcQuote || usdcQuote.mode !== "atomic_diamond") return;
-    const minGross = applySlippageBps(usdcQuote.grossUsdcOut, slippageBps);
-    const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200);
-    const salt = randomBytes32();
-    await runTx(t("atomicUsdcAction"), () =>
-      writeContractAsync({
-        address: ADDRESSES.diamond,
-        abi: DIAMOND_ABI,
-        functionName: "withdrawWithFeeFromReserve",
-        args: [usdcQuote.reserve.address, usdcQuote.contaIn, minGross, deadline, salt],
-        chainId: BASE_CHAIN_ID,
-      }),
-    );
-  }
-
   async function handleSwapExistingReserveToUsdc(reserve: ReserveSnapshot) {
     if (!address) return;
     const isBrs = sameAddress(reserve.address, ADDRESSES.brs);
@@ -239,7 +216,7 @@ export function App({
       return;
     }
 
-    const freshQuote = await quoteReserveToUsdc(publicClient, reserve.address, amountIn, false);
+    const freshQuote = await quoteReserveToUsdc(publicClient, reserve.address, amountIn);
     if (!freshQuote) {
       setTx({ state: "error", message: t("noQuote") });
       return;
@@ -357,6 +334,22 @@ export function App({
 
         <p className="text-sm leading-relaxed text-ink-2">{t("subtitle")}</p>
 
+        {/* Fee transparency & 0% Pix alternative */}
+        <div className="flex flex-col gap-1.5 rounded-2xl border border-petrol/25 bg-mint/60 px-4 py-3.5 text-xs leading-relaxed text-mint-ink">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="font-semibold">{t("feeNoticeTitle")}</strong>
+            <a
+              href={CONTA_APP_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-petrol underline underline-offset-2"
+            >
+              {t("feeNoticeLink")} ↗
+            </a>
+          </div>
+          <p>{t("feeNoticeBody")}</p>
+        </div>
+
         {/* Self-custody tip */}
         <div className="rounded-2xl border border-line bg-cream-2 px-4 py-3 text-xs leading-relaxed text-ink-2">
           {t("selfCustodyTip")}
@@ -446,7 +439,7 @@ export function App({
                 <button
                   type="button"
                   onClick={() => setAmountInput(formatUnits(snapshot.userCbrlBalance, 18))}
-                  className="rounded-lg bg-surface px-2.5 py-1 text-xs font-semibold text-petrol border border-line hover:bg-cream-2"
+                  className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-petrol hover:bg-cream-2"
                 >
                   {t("max")}
                 </button>
@@ -483,7 +476,7 @@ export function App({
               <>
                 <Row
                   label={t("protocolFee")}
-                  value={snapshot ? formatBps(snapshot.selfServeFeeBps) : "—"}
+                  value={snapshot ? formatBps(snapshot.selfServeFeeBps) : "2.50%"}
                 />
                 <Row
                   label={t("estimatedOut")}
@@ -507,7 +500,7 @@ export function App({
                 <div className="mb-1 flex items-center justify-between">
                   <span className="text-ink-3">{t("routeLabel")}</span>
                   <span className="rounded-full bg-mint px-2.5 py-0.5 text-[11px] font-semibold text-mint-ink">
-                    {snapshot?.userKycApproved ? t("kycAtomicBadge") : t("twoStepBadge")}
+                    {t("usdcRouteBadge")}
                   </span>
                 </div>
                 {rawContaIn > 0n && usdcQuoteQuery.isFetching ? (
@@ -516,11 +509,7 @@ export function App({
                   <>
                     <Row
                       label={t("protocolFee")}
-                      value={formatBps(
-                        usdcQuote.mode === "atomic_diamond"
-                          ? (snapshot?.withdrawFeeBps ?? 250)
-                          : (snapshot?.selfServeFeeBps ?? 250),
-                      )}
+                      value={formatBps(snapshot?.selfServeFeeBps ?? 250)}
                     />
                     <Row
                       label={t("estimatedOut")}
@@ -575,21 +564,15 @@ export function App({
               disabled={!canExecutePrimary}
               onClick={() => {
                 if (!usdcQuote) return;
-                if (usdcQuote.mode === "atomic_diamond") {
-                  void handleAtomicUsdcSwap();
-                } else {
-                  void handleDirectRedeem(usdcQuote.reserve, usdcQuote.contaIn);
-                }
+                void handleDirectRedeem(usdcQuote.reserve, usdcQuote.contaIn);
               }}
               className="min-h-[48px] w-full rounded-2xl bg-petrol px-4 text-sm font-semibold text-surface transition-colors hover:bg-petrol-ink disabled:opacity-50"
             >
-              {usdcQuote?.mode === "atomic_diamond"
-                ? t("atomicUsdcAction")
-                : t("step1RedeemAction", { symbol: usdcQuote?.reserve.symbol ?? "BRS" })}
+              {t("step1RedeemAction", { symbol: usdcQuote?.reserve.symbol ?? "BRS" })}
             </button>
           )}
 
-          {/* Step 2 / Existing reserve direct DEX swap box (for non-KYC 2-step USDC flow) */}
+          {/* Step 2 / Existing reserve direct DEX swap box */}
           {isConnected && tab === "USDC" && existingReserveForSwap ? (
             <div className="flex flex-col gap-2.5 rounded-2xl border border-line bg-cream-2 p-4">
               <div className="flex flex-col gap-0.5">
@@ -688,7 +671,10 @@ export function App({
             )}
             {isConnected && snapshot ? (
               <div className="mt-1 border-t border-line pt-2 text-[11px] text-ink-3">
-                USDC: <strong className="font-mono text-ink">{formatTokenAmount(snapshot.userUsdcBalance, 6, 4)}</strong>
+                USDC:{" "}
+                <strong className="font-mono text-ink">
+                  {formatTokenAmount(snapshot.userUsdcBalance, 6, 4)}
+                </strong>
               </div>
             ) : null}
           </div>
